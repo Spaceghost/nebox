@@ -38,6 +38,8 @@ require 'nebox.fts'
 local function c_exit(status: cint) <cimport 'exit', cinclude '<stdlib.h>', noreturn> end
 local function c_malloc(n: csize): pointer <cimport 'malloc', cinclude '<stdlib.h>'> end
 local function c_free(p: pointer) <cimport 'free', cinclude '<stdlib.h>'> end
+local function c_memmem(h: pointer, n: csize, needle: pointer, size: csize): pointer <cimport 'memmem', cinclude '<string.h>'> end
+local function c_memchr(p: pointer, c: cint, n: csize): pointer <cimport 'memchr', cinclude '<string.h>'> end
 local function c_fnmatch(pat: cstring, s: cstring, flags: cint): cint <cimport 'fnmatch', cinclude '<fnmatch.h>'> end
 local function c_openat(dirfd: cint, path: cstring, flags: cint, mode: cuint): cint <cimport 'openat', cinclude '<fcntl.h>'> end
 local function c_fstatat(dirfd: cint, path: cstring, st: *sys.Stat, flags: cint): cint <cimport 'fstatat', cinclude '<sys/stat.h>'> end
@@ -1705,6 +1707,15 @@ local KwSearch = @record{
 -- kwsexec: the offset of the leftmost match in BUF[TEXT, TEXT+LEN) (the
 -- longest one there) and its size, or -1
 local function kwsexec(kw: *KwSearch, buf: *[0]byte, text: isize, len: isize): (isize, isize)
+  if #kw.words == 1 and not kw.trans then
+    local word = kw.words[1]
+    if word.size == 0 then return 0, 0 end
+    if (@isize)(word.size) > len then return -1, 0 end
+    local start = &buf[text]
+    local found = c_memmem(start, len, word.data, word.size)
+    if found == nilptr then return -1, 0 end
+    return (@isize)(found) - (@isize)(start), (@isize)(word.size)
+  end
   for pos = 0, len do
     local best: isize = -1
     for k = 1, #kw.words do
@@ -2537,8 +2548,7 @@ end
 
 local function buf_has_nulls(p: isize, n: isize): boolean
   buffer[p + n] = 0
-  for i = p, < p + n do if buffer[i] == 0 then return true end end
-  return false
+  return c_memchr(&buffer[p], 0, n) ~= nilptr
 end
 
 local function file_must_have_nulls(size: isize, fd: cint, st: *sys.Stat): boolean

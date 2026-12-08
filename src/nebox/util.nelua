@@ -19,14 +19,12 @@ local outbuf: [OUTCAP]byte
 local outlen: usize = 0
 local outfd: cint = 1
 
-local function write_all(fd: cint, p: *[0]byte, n: usize): boolean
+function util.write_all(fd: cint, p: *[0]byte, n: usize): boolean
   local done: usize = 0
   while done < n do
     local r = sys.write(fd, &p[done], n - done)
-    if r < 0 then
-      if sys.errno() == sys.EINTR then continue end
-      return false
-    end
+    if r < 0 and sys.errno() == sys.EINTR then continue end
+    if r <= 0 then return false end
     done = done + (@usize)(r)
   end
   return true
@@ -34,7 +32,7 @@ end
 
 function util.flush(): boolean
   if outlen == 0 then return true end
-  local ok = write_all(outfd, &outbuf[0], outlen)
+  local ok = util.write_all(outfd, &outbuf[0], outlen)
   outlen = 0
   return ok
 end
@@ -47,7 +45,7 @@ end
 function util.writebytes(p: *[0]byte, n: usize)
   if n >= OUTCAP then
     util.flush()
-    write_all(outfd, p, n)
+    util.write_all(outfd, p, n)
     return
   end
   if outlen + n > OUTCAP then util.flush() end
@@ -144,7 +142,7 @@ function util.err(s: string)
   local sb: stringbuilder
   sb:write(util.applet, ': ', s, '\n')
   local msg = sb:view()
-  write_all(2, msg.data, msg.size)
+  util.write_all(2, msg.data, msg.size)
   sb:destroy()
 end
 

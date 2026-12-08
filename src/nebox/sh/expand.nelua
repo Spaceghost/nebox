@@ -238,8 +238,15 @@ local function expand_parts(w: *N.Word, out: *shexp.Buf, split: boolean, assign:
 -- Text of a word without splitting or globbing (quote removal applied).
 local function word_text(wi: integer, assign: boolean): string
   if wi <= 0 then return '' end
+  local w = N.W(wi)
+  if w.count == 1 and not assign then
+    local part = N.part(w, 1)
+    if part.kind == N.PT_LIT and (part.quoted or part.text.size == 0 or part.text.data[0] ~= #[B'~']#) then
+      return part.text
+    end
+  end
   local b: shexp.Buf
-  expand_parts(N.W(wi), &b, false, assign, false)
+  expand_parts(w, &b, false, assign, false)
   return b:text()
 end
 
@@ -662,25 +669,45 @@ end
 -- Entry points
 ----------------------------------------------------------------------
 
--- Full expansion of a word into fields.
-function shexp.expand_word(wi: integer): sequence(string)
+-- Append fields directly to the argument vector. Literal text and a single
+-- quoted parameter need no splitting or pathname expansion.
+function shexp.append_word(wi: integer, out: *sequence(string))
+  local w = N.W(wi)
+  if w.count == 1 then
+    local part = N.part(w, 1)
+    if part.kind == N.PT_LIT then
+      local s = part.text
+      local literal = part.quoted
+      if not literal and s.size > 0 and s.data[0] ~= #[B'~']# then
+        literal = true
+        for i: usize = 0, < s.size do
+          local c = s.data[i]
+          if c == #[B'*']# or c == #[B'?']# or (c == #[B'[']# and i + 1 < s.size) then
+            literal = false; break
+          end
+        end
+      end
+      if literal then out:push(s); return end
+    elseif part.kind == N.PT_PARAM and part.quoted and part.a == N.OP_NONE and part.c == 0
+        and part.text ~= '@' and part.text ~= '*' then
+      local value, set = param_value(part.text)
+      if set then out:push(value); return end
+    end
+  end
   local b: shexp.Buf
-  expand_parts(N.W(wi), &b, true, false, false)
+  expand_parts(w, &b, true, false, false)
   local fields = split_fields(&b)
-  local out: sequence(string)
   for i = 1, #fields do
     local g = glob_field(&fields[i])
     for j = 1, #g do out:push(g[j]) end
   end
-  return out
 end
 
 -- Full expansion of several words (a word list).
 function shexp.expand_words(start: integer, count: integer): sequence(string)
   local out: sequence(string)
   for i = 0, < count do
-    local f = shexp.expand_word(N.L(start + i))
-    for j = 1, #f do out:push(f[j]) end
+    shexp.append_word(N.L(start + i), &out)
   end
   return out
 end

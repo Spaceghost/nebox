@@ -96,6 +96,8 @@ same cat-n 'cat -n spaces.txt'
 same cat-b 'cat -b spaces.txt'
 same cat-missing 'cat nope.txt'
 same cat-big 'cat big.bin | cksum'
+same cat-append-fallback 'printf start > out; cat big.bin nonl.txt big.bin >>out; cksum out'
+same cat-write-error 'cat big.bin >/dev/full; echo $?'
 same head-default 'seq 1 20 | head'
 same head-n 'head -n 2 words.txt'
 same head-legacy 'head -3 words.txt'
@@ -270,6 +272,7 @@ exit=0' "'$BIN' clear | od -An -tx1 | tr -d ' \n'; echo"
 
 # grep (fixed strings)
 same grep-plain 'grep alpha words.txt'
+same grep-fixed-across-read 'head -c 98301 /dev/zero | tr "\000" x >long; printf "NEEDLE\n" >>long; grep -Fbo NEEDLE long'
 same grep-i 'grep -i APPLE case.txt'
 same grep-v 'grep -v a words.txt'
 same grep-n 'grep -n a words.txt'

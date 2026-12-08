@@ -367,11 +367,12 @@ def _():
     with open(os.path.join(home, '.config', 'nsh', 'rc'), 'w') as f:
         f.write("alias ll='echo listing'\n")
     sh = Shell({'PS1': None}, argv=('nsh',), home=home)
-    sh.expect('\x1b[1;36m~\x1b[0m $ ')
+    mark = '#' if os.geteuid() == 0 else '$'
+    sh.expect(f'\x1b[1;36m~\x1b[0m {mark} ')
     sh.run('ll', 'listing\r\n')
     sh.prompt()
     os.mkdir(os.path.join(home, 'proj'))
-    sh.run('cd proj', '\x1b[1;36mproj\x1b[0m $ ')
+    sh.run('cd proj', f'\x1b[1;36mproj\x1b[0m {mark} ')
     with open(os.path.join(home, '.local', 'state', 'nsh', 'history')) as f:
         assert f.read().splitlines() == ['ll', 'cd proj']
     sh.run('echo (', 'nsh: line ')

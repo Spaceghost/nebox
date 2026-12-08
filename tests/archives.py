@@ -29,6 +29,27 @@ def test_gzip():
     data = bytes(range(256)) * 401
     for raw in (b"", data, random.Random(19052).randbytes(80000)):
         assert gzip.decompress(run(nebox, "gzip", "-c", data=raw)) == raw
+    # Use regular input files so the first block is independent of pipe reads.
+    rng = random.Random(913)
+    examples = [(b"abc", 1), (rng.randbytes(32768), 0),
+                (bytes(rng.randrange(16) for _ in range(32768)), 2)]
+    for raw, block_type in examples:
+        Path("block").write_bytes(raw)
+        encoded = run(nebox, "gzip", "-c", "block")
+        assert (encoded[10] >> 1) & 3 == block_type
+        assert gzip.decompress(encoded) == raw
+        assert run(nebox, "gzip", "-c", data=raw) == encoded
+    history = rng.randbytes(32768)
+    repeated = history * 3 + history[:2]
+    for level in (1, 6, 9):
+        encoded = run(nebox, "gzip", f"-{level}", "-c", data=repeated)
+        if level == 6:
+            assert len(encoded) < len(history) + 2048
+        assert gzip.decompress(encoded) == repeated
+    # The last byte of a match may land on either side of the window flush.
+    for length in (32767, 32768, 32769, 65536, 65537):
+        plain = (b"abc" * (length // 3 + 1))[:length]
+        assert run(links / "zcat", data=gzip.compress(plain)) == plain
     fixed = member(data, zlib.Z_FIXED, 6)
     dynamic = gzip.compress(data)
     stored = member(data, zlib.Z_DEFAULT_STRATEGY, 0)

@@ -42,6 +42,7 @@ helper'
 shx sh-negated-assignment-keeps-value '1:new
 exit=0' 'set -e; x=old; ! x=new; echo "$?:$x"'
 shc sh-echo 'echo hello world'
+shc sh-literal-fields 'IFS=:; v="a:b *"; set -- "" a:b "$v" [ end[ [nw]*.txt; printf "<%s>\n" "$@"'
 shc sh-status 'false; echo $?; true; echo $?'
 shf sh-file-args 'echo "$0 $# $1"'
 

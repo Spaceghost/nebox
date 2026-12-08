@@ -22,19 +22,38 @@ local function write_all(fd: cint, buf: *[0]byte, n: integer): boolean
   return true
 end
 
-local crc_table: [256]uint32
+local crc_table: [4][256]uint32
 local function prepare_crc()
-  if crc_table[1] ~= 0 then return end
+  if crc_table[0][1] ~= 0 then return end
   for i = 0, 255 do
     local c: uint32 = i
     for j = 1, 8 do
       if (c & 1) ~= 0 then c = (c >> 1) ~ 0xedb88320 else c = c >> 1 end
     end
-    crc_table[i] = c
+    crc_table[0][i] = c
+  end
+  for i = 0, 255 do
+    local c = crc_table[0][i]
+    for j = 1, 3 do
+      c = (c >> 8) ~ crc_table[0][c & 255]
+      crc_table[j][i] = c
+    end
   end
 end
 local function crc_byte(c: uint32, b: byte): uint32
-  return (c >> 8) ~ crc_table[(c ~ b) & 255]
+  return (c >> 8) ~ crc_table[0][(c ~ b) & 255]
+end
+local function crc_block(c: uint32, buf: *[0]byte, n: integer): uint32
+  local i = 0
+  while i + 4 <= n do
+    c = crc_table[3][(c ~ buf[i]) & 255]
+      ~ crc_table[2][((c >> 8) ~ buf[i+1]) & 255]
+      ~ crc_table[1][((c >> 16) ~ buf[i+2]) & 255]
+      ~ crc_table[0][(c >> 24) ~ buf[i+3]]
+    i = i + 4
+  end
+  while i < n do c = crc_byte(c, buf[i]); i = i + 1 end
+  return c
 end
 
 local Reader = @record{
@@ -58,6 +77,12 @@ local function raw_byte(r: *Reader): integer
 end
 
 local function fill(r: *Reader, n: integer): boolean
+  if r.count < n and r.pos + 2 <= r.limit then
+    local pair = (@uint32)(r.buf[r.pos]) | ((@uint32)(r.buf[r.pos+1]) << 8)
+    r.bits = r.bits | (pair << r.count)
+    r.count = r.count + 16
+    r.pos = r.pos + 2
+  end
   while r.count < n do
     local b = raw_byte(r)
     if b < 0 then return false end
@@ -188,16 +213,31 @@ local len_extra: [29]byte = {0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5
 local dist_base: [30]uint16 = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577}
 local dist_extra: [30]byte = {0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13}
 
-local Window = @record{fd: cint, buf: [32768]byte, pos: integer, valid: integer, length: uint32, crc: uint32}
+local Window = @record{fd: cint, buf: [32768]byte, pos: integer, full: boolean, length: uint32, crc: uint32}
+local function flush_window(w: *Window): boolean
+  w.crc = crc_block(w.crc, &w.buf[0], #w.buf)
+  w.length = w.length + (@uint32)(#w.buf)
+  w.pos, w.full = 0, true
+  return w.fd < 0 or write_all(w.fd, &w.buf[0], #w.buf)
+end
 local function emit(w: *Window, b: byte): boolean
   w.buf[w.pos] = b
   w.pos = w.pos + 1
-  w.length = w.length + 1
-  w.crc = crc_byte(w.crc, b)
-  if w.valid < 32768 then w.valid = w.valid + 1 end
-  if w.pos == 32768 then
-    w.pos = 0
-    return w.fd < 0 or write_all(w.fd, &w.buf[0], 32768)
+  return w.pos < #w.buf or flush_window(w)
+end
+
+local function copy_match(w: *Window, distance: integer, length: integer): boolean
+  if not w.full and distance > w.pos then return false end
+  while length > 0 do
+    local src = (w.pos - distance) & (#w.buf - 1)
+    local n = length
+    if n > #w.buf - src then n = #w.buf - src end
+    if n > #w.buf - w.pos then n = #w.buf - w.pos end
+    -- DEFLATE matches can overlap. A forward copy can read bytes it just wrote.
+    for i = 0, < n do w.buf[w.pos+i] = w.buf[src+i] end
+    w.pos = w.pos + n
+    if w.pos == #w.buf and not flush_window(w) then return false end
+    length = length - n
   end
   return true
 end
@@ -232,11 +272,7 @@ local function inflate(r: *Reader, w: *Window): boolean
           if le < 0 or ds < 0 or ds > 29 then return false end
           local de = bits(r, dist_extra[ds])
           if de < 0 then return false end
-          local distance = dist_base[ds] + de
-          if distance > w.valid then return false end
-          for i = 1, len_base[s-257] + le do
-            if not emit(w, w.buf[(w.pos - distance) & 32767]) then return false end
-          end
+          if not copy_match(w, dist_base[ds] + de, len_base[s-257] + le) then return false end
         end
       end
     else return false end
@@ -294,7 +330,9 @@ function gzip.decode(input_fd: cint, output_fd: cint): boolean
     if b ~= 31 or not read_header(&r) then return false end
     local w: Window
     w.fd, w.crc = output_fd, 0xffffffff
-    if not inflate(&r, &w) or not check_u32(&r, ~w.crc) or not check_u32(&r, w.length) then return false end
+    if not inflate(&r, &w) then return false end
+    local crc = crc_block(w.crc, &w.buf[0], w.pos)
+    if not check_u32(&r, ~crc) or not check_u32(&r, w.length + (@uint32)(w.pos)) then return false end
     if output_fd >= 0 and not write_all(output_fd, &w.buf[0], w.pos) then return false end
     b = bits(&r, 8)
   until b < 0
@@ -319,77 +357,265 @@ local function put(w: *Writer, value: integer, width: integer)
   end
 end
 
-local fixed_codes: [288]uint16
-local fixed_widths: [288]byte
+local Codebook = @record{codes: [288]uint16, widths: [288]byte}
+local fixed_lit: Codebook
+local fixed_dist: Codebook
 local function prepare_codes()
-  if fixed_widths[0] ~= 0 then return end
+  if fixed_lit.widths[0] ~= 0 then return end
   for i = 0, 287 do
     local code, width = 0, 0
     if i < 144 then code, width = 48 + i, 8
     elseif i < 256 then code, width = 400 + i - 144, 9
     elseif i < 280 then code, width = i - 256, 7
     else code, width = 192 + i - 280, 8 end
-    fixed_codes[i], fixed_widths[i] = reverse_code(code, width), width
+    fixed_lit.codes[i], fixed_lit.widths[i] = reverse_code(code, width), width
   end
-end
-local function literal(w: *Writer, s: integer)
-  put(w, fixed_codes[s], fixed_widths[s])
-end
-local function write_match(w: *Writer, length: integer, distance: integer)
-  local lc = 0
-  while lc < 28 and len_base[lc+1] <= length do lc = lc + 1 end
-  literal(w, 257 + lc)
-  put(w, length - len_base[lc], len_extra[lc])
-  local dc = 0
-  while dc < 29 and dist_base[dc+1] <= distance do dc = dc + 1 end
-  put(w, reverse_code(dc, 5), 5)
-  put(w, distance - dist_base[dc], dist_extra[dc])
+  for i = 0, 31 do fixed_dist.codes[i], fixed_dist.widths[i] = reverse_code(i, 5), 5 end
 end
 
--- One 32 KiB input block at a time. Each hash bucket links positions with
--- similar triples. Bound the chain search by the requested compression level.
-local MatchIndex = @record{head: [16384]uint16, prev: [32768]uint16}
+local function write_symbol(w: *Writer, book: *Codebook, s: integer)
+  put(w, book.codes[s], book.widths[s])
+end
+
+-- Merge the two lightest nodes from the sorted leaves and the queue of
+-- already merged nodes. Return zero if a code exceeds DEFLATE's limit.
+local function make_book(book: *Codebook, freq: *[0]uint16, size: integer, limit: integer): integer
+  local weight: [576]uint32
+  local parent: [576]uint16
+  local leaves: [288]uint16
+  local used, last = 0, 0
+  for s = 0, < size do
+    if freq[s] > 0 then weight[s] = freq[s]; used = used + 1; last = s end
+  end
+  -- Two leaves also form a complete tree for an empty distance alphabet.
+  if used == 0 then weight[0] = 1 end
+  if used < 2 then weight[last == 0 and 1 or 0] = 1 end
+  used = 0
+  for s = 0, < size do
+    if weight[s] == 0 then continue end
+    local i = used
+    while i > 0 and weight[leaves[i-1]] > weight[s] do
+      leaves[i] = leaves[i-1]; i = i - 1
+    end
+    leaves[i] = s
+    used, last = used + 1, s
+  end
+  local leaf, branch = 0, size
+  local root = size + used - 2
+  for node = size, root do
+    for child = 1, 2 do
+      local picked: integer
+      if leaf < used and (branch == node or weight[leaves[leaf]] <= weight[branch]) then
+        picked = leaves[leaf]; leaf = leaf + 1
+      else
+        picked = branch; branch = branch + 1
+      end
+      parent[picked] = node
+      weight[node] = weight[node] + weight[picked]
+    end
+  end
+  local depth: [576]byte
+  local counts: [16]integer
+  for node = root-1, 0, -1 do
+    if weight[node] == 0 then continue end
+    local n = depth[parent[node]] + 1
+    if n > limit then return 0 end
+    depth[node] = n
+    if node < size then book.widths[node] = n; counts[n] = counts[n] + 1 end
+  end
+  local next_code: [16]integer
+  for n = 1, limit do next_code[n] = (next_code[n-1] + counts[n-1]) << 1 end
+  for s = 0, last do
+    local n = book.widths[s]
+    if n > 0 then
+      book.codes[s] = reverse_code(next_code[n], n)
+      next_code[n] = next_code[n] + 1
+    end
+  end
+  return last + 1
+end
+
+local Token = @record{sym: uint16, len_bits: byte, dsym: byte, dist_bits: uint16}
+
+local function bit_cost(freq: *[0]uint16, book: *Codebook, size: integer): integer
+  local sum = 0
+  for s = 0, < size do sum = sum + (@integer)(freq[s]) * book.widths[s] end
+  return sum
+end
+
+local WidthRun = @record{sym: byte, extra: byte}
+local repeat_bits: [3]byte = {2, 3, 7}
+
+-- In a dynamic header, symbols 16, 17 and 18 encode repeated code lengths.
+local function pack_widths(book: *Codebook, size: integer, runs: *[0]WidthRun, freq: *[0]uint16): integer
+  local pos, count = 0, 0
+  while pos < size do
+    local width = book.widths[pos]
+    local first, stop = pos, pos + 1
+    while stop < size and book.widths[stop] == width do stop = stop + 1 end
+    while pos < stop do
+      local left = stop - pos
+      local sym, take, base = (@integer)(width), 1, 1
+      if width == 0 and left >= 11 then sym, take, base = 18, 138, 11
+      elseif width == 0 and left >= 3 then sym, take, base = 17, 10, 3
+      elseif pos > first and left >= 3 then sym, take, base = 16, 6, 3 end
+      if take > left then take = left end
+      runs[count].sym, runs[count].extra = sym, take - base
+      freq[sym] = freq[sym] + 1
+      count, pos = count + 1, pos + take
+    end
+  end
+  return count
+end
+
+local function write_block(w: *Writer, buf: *[0]byte, size: integer, tokens: *[0]Token,
+                           count: integer, lf: *[0]uint16, df: *[0]uint16, extra: integer)
+  local lit: Codebook
+  local dist: Codebook
+  local widths: Codebook
+  local ls, ds = &fixed_lit, &fixed_dist
+  local best = bit_cost(lf, ls, 286) + bit_cost(df, ds, 30) + extra
+  local nl = make_book(&lit, lf, 286, 15)
+  local nd = make_book(&dist, df, 30, 15)
+  local runs: [316]WidthRun
+  local nc, nruns = 19, 0
+  if nl > 0 and nd > 0 then
+    local wf: [19]uint16
+    nruns = pack_widths(&lit, nl, &runs[0], &wf[0])
+    nruns = nruns + pack_widths(&dist, nd, &runs[nruns], &wf[0])
+    if make_book(&widths, &wf[0], 19, 7) > 0 then
+      while nc > 4 and widths.widths[code_order[nc-1]] == 0 do nc = nc - 1 end
+      local cost = 14 + 3*nc + bit_cost(&wf[0], &widths, 19)
+                 + bit_cost(lf, &lit, nl) + bit_cost(df, &dist, nd) + extra
+      for i = 0, 2 do cost = cost + (@integer)(wf[16+i]) * repeat_bits[i] end
+      if cost < best then ls, ds, best = &lit, &dist, cost end
+    end
+  end
+  -- All three alternatives start with the same three-bit block header.
+  local padding = (8 - ((w.count + 3) & 7)) & 7
+  if 32 + padding + 8*size <= best then
+    put(w, 0, 3); put(w, 0, padding)
+    put(w, size, 16); put(w, size ~ 65535, 16)
+    for i = 0, < size do write_byte(w, buf[i]) end
+    return
+  end
+  if ls == &fixed_lit then
+    put(w, 2, 3)
+  else
+    put(w, 4, 3)
+    put(w, nl-257, 5); put(w, nd-1, 5); put(w, nc-4, 4)
+    for i = 0, < nc do put(w, widths.widths[code_order[i]], 3) end
+    for i = 0, < nruns do
+      local sym = runs[i].sym
+      write_symbol(w, &widths, sym)
+      if sym >= 16 then put(w, runs[i].extra, repeat_bits[sym-16]) end
+    end
+  end
+  for i = 0, < count do
+    local t = &tokens[i]
+    write_symbol(w, ls, t.sym)
+    if t.sym > 256 then
+      put(w, t.len_bits, len_extra[t.sym-257])
+      write_symbol(w, ds, t.dsym)
+      put(w, t.dist_bits, dist_extra[t.dsym])
+    end
+  end
+  write_symbol(w, ls, 256)
+end
+
+-- Encode 32 KiB at a time, retaining the previous block as DEFLATE history.
+-- Only positions with three available bytes are indexed, so position + 1
+-- fits in uint16 throughout the two-block buffer.
+local MatchIndex = @record{head: [16384]uint16, prev: [65536]uint16}
+local function slide_link(link: uint16): uint16
+  if link > 32768 then return link - 32768 end
+  return 0
+end
+-- Moving the newer half of the input to offset zero also moves its chains.
+-- Expired links terminate the chain. New inserts overwrite the upper half.
+local function slide_index(idx: *MatchIndex)
+  for i = 0, < #idx.head do idx.head[i] = slide_link(idx.head[i]) end
+  for i = 0, < 32768 do idx.prev[i] = slide_link(idx.prev[32768+i]) end
+end
+local function hash_triple(buf: *[0]byte, pos: integer): integer
+  return (((@integer)(buf[pos]) * 251 + buf[pos+1]) * 251 + buf[pos+2]) & 16383
+end
 local function insert(idx: *MatchIndex, buf: *[0]byte, pos: integer): integer
-  local key = (((@integer)(buf[pos]) * 251 + buf[pos+1]) * 251 + buf[pos+2]) & 16383
+  local key = hash_triple(buf, pos)
   local prev = idx.head[key]
   idx.prev[pos] = prev
   idx.head[key] = pos + 1
   return (@integer)(prev) - 1
 end
-local search_depth: [9]byte = {1,2,4,6,8,12,16,24,32}
-local function deflate_block(w: *Writer, buf: *[0]byte, size: integer, depth: integer)
-  local idx: MatchIndex
-  put(w, 2, 3) -- non-final block, fixed codes
-  local pos = 0
-  while pos < size do
-    local best, distance = 2, 0
-    if pos + 2 < size then
-      local prev = insert(&idx, buf, pos)
-      local limit = size - pos
-      if limit > 258 then limit = 258 end
-      for i = 1, depth do
-        if prev < 0 then break end
-        local n = 0
-        if buf[prev + best] == buf[pos + best] then
-          while n < limit and buf[prev+n] == buf[pos+n] do n = n + 1 end
-          if n > best then
-            best, distance = n, pos - prev
-            if best == limit then break end
-          end
-        end
-        prev = (@integer)(idx.prev[prev]) - 1
+local function find_match(idx: *MatchIndex, buf: *[0]byte, pos: integer, stop: integer,
+                          prev: integer, depth: integer): (integer, integer)
+  local best, distance = 2, 0
+  local limit = stop - pos
+  if limit > 258 then limit = 258 end
+  for i = 1, depth do
+    if prev < 0 or pos - prev > 32768 then break end
+    if buf[prev+best] == buf[pos+best] then
+      local n = 0
+      while n < limit and buf[prev+n] == buf[pos+n] do n = n + 1 end
+      if n > best then
+        best, distance = n, pos - prev
+        if best == limit then break end
       end
     end
-    if distance == 0 then literal(w, buf[pos]); pos = pos + 1
+    prev = (@integer)(idx.prev[prev]) - 1
+  end
+  return best, distance
+end
+local search_depth: [9]byte = {1,2,4,6,8,12,16,24,32}
+local function deflate_block(w: *Writer, idx: *MatchIndex, buf: *[0]byte, start: integer, size: integer, depth: integer)
+  local tokens: [32768]Token
+  local lf: [286]uint16
+  local df: [30]uint16
+  local pos, count, extra = start, 0, 0
+  local stop = start + size
+  -- Complete the two triples that straddle the block boundary.
+  if start > 0 then
+    for p = start-2, start-1 do
+      if p + 2 < stop then insert(idx, buf, p) end
+    end
+  end
+  lf[256] = 1
+  local pending, pending_distance = 0, 0
+  while pos < stop do
+    local best, distance = 2, 0
+    if pos + 2 < stop then
+      local prev = insert(idx, buf, pos)
+      if pending > 0 then
+        best, distance, pending = pending, pending_distance, 0
+      else best, distance = find_match(idx, buf, pos, stop, prev, depth) end
+      -- At levels 7 through 9, look one byte ahead before committing to a short match.
+      if depth >= 16 and distance > 0 and best < depth and pos + best + 2 < stop then
+        local next_head = (@integer)(idx.head[hash_triple(buf, pos+1)]) - 1
+        local next_len, next_dist = find_match(idx, buf, pos+1, stop, next_head, depth)
+        if next_len > best + 1 then
+          pending, pending_distance, distance = next_len, next_dist, 0
+        end
+      end
+    end
+    local t = &tokens[count]
+    if distance == 0 then t.sym = buf[pos]; pos = pos + 1
     else
-      write_match(w, best, distance)
+      local lc, dc = 0, 0
+      while lc < 28 and len_base[lc+1] <= best do lc = lc + 1 end
+      while dc < 29 and dist_base[dc+1] <= distance do dc = dc + 1 end
+      t.sym, t.len_bits = 257 + lc, best - len_base[lc]
+      t.dsym, t.dist_bits = dc, distance - dist_base[dc]
+      df[dc] = df[dc] + 1
+      extra = extra + (@integer)(len_extra[lc]) + dist_extra[dc]
       for p = pos + 1, pos + best - 1 do
-        if p + 2 < size then insert(&idx, buf, p) end
+        if p + 2 < stop then insert(idx, buf, p) end
       end
       pos = pos + best
     end
+    lf[t.sym] = lf[t.sym] + 1
+    count = count + 1
   end
-  literal(w, 256)
+  write_block(w, &buf[start], size, &tokens[0], count, &lf[0], &df[0], extra)
 end
 local function footer_u32(w: *Writer, x: uint32)
   for i = 0, 3 do write_byte(w, (@byte)((x >> (8*i)) & 255)) end
@@ -403,20 +629,34 @@ function gzip.encode_level(input_fd: cint, output_fd: cint, level: integer): boo
   w.fd = output_fd
   local header: [10]byte = {31,139,8,0,0,0,0,0,0,3}
   if not write_all(w.fd, &header[0], #header) then return false end
-  local buf: [32768]byte
+  local block: integer <comptime> = 32768
+  local buf: [block*2]byte
+  local idx: MatchIndex
+  local start = 0
   local crc: uint32 = 0xffffffff
   local size: uint32 = 0
   while true do
-    local n = read_some(input_fd, &buf[0], #buf)
-    if n < 0 then return false end
+    local n = 0
+    while n < block do
+      local got = read_some(input_fd, &buf[start+n], block - n)
+      if got < 0 then return false end
+      if got == 0 then break end
+      n = n + got
+    end
     if n == 0 then break end
-    for i = 0, n-1 do crc = crc_byte(crc, buf[i]) end
+    crc = crc_block(crc, &buf[start], n)
     size = size + (@uint32)(n)
-    deflate_block(&w, &buf[0], n, search_depth[level-1])
+    deflate_block(&w, &idx, &buf[0], start, n, search_depth[level-1])
     if w.failed then return false end
+    if n < block then break end
+    if start > 0 then
+      for i = 0, < block do buf[i] = buf[block+i] end
+      slide_index(&idx)
+    end
+    start = block
   end
   put(&w, 3, 3) -- final, empty fixed-code block
-  literal(&w, 256)
+  write_symbol(&w, &fixed_lit, 256)
   if w.count > 0 then put(&w, 0, 8 - w.count) end
   footer_u32(&w, ~crc)
   footer_u32(&w, size)

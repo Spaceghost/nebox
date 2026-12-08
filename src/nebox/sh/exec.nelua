@@ -1231,8 +1231,7 @@ local function exec_simple(n: *N.Node): integer
       local name, value = shexp.expand_assign(wi)
       args:push(name .. '=' .. value)
     else
-      local f = shexp.expand_word(wi)
-      for j = 1, #f do args:push(f[j]) end
+      shexp.append_word(wi, &args)
     end
   end
   if #args == 0 then
@@ -1242,7 +1241,7 @@ local function exec_simple(n: *N.Node): integer
     if n.r1 > 0 then ok = shexec.apply_redirs(n.r0, n.r1, &save) end
     for i = 1, #assign_words do
       local name, value = shexp.expand_assign(assign_words[i])
-      assigns:push(name .. '=' .. value)
+      if shst.o_xtrace then assigns:push(name .. '=' .. value) end
       shexec.setvar(name, value)
     end
     local status = shst.cmdsub_status

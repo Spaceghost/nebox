@@ -17,6 +17,7 @@ require 'nebox.fphex'
 local cat_newlines: integer
 local cat_pending_cr: boolean
 local cat_lineno: integer
+local function c_sendfile(outfd: cint, infd: cint, offset: pointer, n: csize): clong <cimport 'sendfile', cinclude '<sys/sendfile.h>'> end
 
 local function cat_number()
   cat_lineno = cat_lineno + 1
@@ -110,6 +111,14 @@ global function applet_cat(args: sequence(string)): integer
            and sys.lseek(fd, 0, sys.SEEK_CUR) < st.st_size then
       util.err(util.quotef(infile) .. ': input file is output file'); ok = false
     else
+      if simple and (st.st_mode & sys.S_IFMT) == sys.S_IFREG and st.st_size >= #buf then
+        util.flush()
+        -- A partial transfer advances both descriptors. The buffered loop
+        -- resumes there, including when the output does not support sendfile.
+        local copied: clong
+        repeat copied = c_sendfile(1, fd, nilptr, 0x7ffff000)
+        until copied <= 0 and (copied == 0 or sys.errno() ~= sys.EINTR)
+      end
       while true do
         util.flush()
         local n = sys.read(fd, &buf, #buf)
@@ -119,7 +128,12 @@ global function applet_cat(args: sequence(string)): integer
           break
         end
         if n == 0 then break end
-        if simple then util.writebytes(&buf, (@usize)(n))
+        if simple then
+          if not util.write_all(1, &buf[0], (@usize)(n)) then
+            util.err('write error: ' .. sys.errstr())
+            if not reading_stdin then sys.close(fd) end
+            return 1
+          end
         else cat_chunk(&buf, n, show_nonprinting, show_tabs, number, number_nonblank, show_ends, squeeze_blank) end
       end
     end
