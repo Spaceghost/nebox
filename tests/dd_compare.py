@@ -148,8 +148,15 @@ def rand_case():
             parts.append('%s=%d%s' % (k, rng.randrange(0, 40), rng.choice(['', '', 'B'])))
     if rng.random() < 0.5:
         parts.append('conv=' + ','.join(rng.sample(CONVS, rng.choice([1, 1, 2, 3]))))
+    iflags = []
     if rng.random() < 0.3:
-        parts.append('iflag=' + ','.join(rng.sample(['fullblock', 'count_bytes', 'skip_bytes'], rng.choice([1, 2]))))
+        iflags = rng.sample(['fullblock', 'count_bytes', 'skip_bytes'], rng.choice([1, 2]))
+    # The text fixture exceeds PIPE_BUF. Without fullblock, two correct reads
+    # can get different partial records, affecting counts and padded output.
+    if piped and src == 'text' and 'fullblock' not in iflags:
+        iflags.append('fullblock')
+    if iflags:
+        parts.append('iflag=' + ','.join(iflags))
     if rng.random() < 0.15:
         parts.append('oflag=seek_bytes')
     parts.append('status=' + rng.choice(['none', 'noxfer', 'none', 'noxfer']) if rng.random() < 0.5 else '')
