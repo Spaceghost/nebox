@@ -99,9 +99,14 @@ for c in SHELL:
         cmd = c.replace('@', GNU if which == 'gnu' else NEBOX + ' factor')
         p = subprocess.run(['bash', '-c', cmd + '; echo "status=${PIPESTATUS[*]}"'], env=env, capture_output=True, timeout=60)
         res.append((p.stdout, p.stderr.replace(NEBOX.encode() + b' ', b'').replace(GNU.encode() + b':', b'factor:')))
-    if res[0] != res[1]:
+    expected = res[0]
+    # GNU 9.1 treats a directory on stdin as empty. The factor-read-error
+    # case in run.sh requires the diagnostic also issued by GNU 9.7.
+    if c == '@ < /' and expected == (b'status=0\n', b''):
+        expected = (b'status=1\n', b'factor: error reading input: Is a directory\n')
+    if expected != res[1]:
         bad += 1
-        print('MISMATCH:', c, res)
+        print('MISMATCH:', c, [expected, res[1]])
 for argv, stdin in CASES:
     if argv in (['--help'], ['---debug']):
         n = run(argv, stdin, 'nebox')
