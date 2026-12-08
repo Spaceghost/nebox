@@ -50,6 +50,7 @@ The runner checks output and exit status against GNU tools or Python before
 timing each command. It records missing applets, mismatches, binary hashes,
 raw samples and medians. Use `--baseline PATH` to include an older nebox
 and `--only 'cut field'` to repeat one workload.
+[Four-way results and build settings](docs/MULTICALL-BENCHMARK.md)
 
 ## Build runner for the distro bootstrap
 
