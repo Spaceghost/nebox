@@ -412,6 +412,7 @@ local function copy_attr(src_path: string, sfd: cint, dst_path: string, dfd: cin
     return false
   end
   local ok = true
+  local unsupported = false
   local i: clong = 0
   while i < n do
     local j = i
@@ -435,11 +436,19 @@ local function copy_attr(src_path: string, sfd: cint, dst_path: string, dfd: cin
     else r = c_lsetxattr(dst_path, name, &val, (@csize)(vn), 0) end
     if r ~= 0 then
       local e = sys.errno()
-      if all_errors or (some_errors and not (e == ENOTSUP or e == ENODATA)) then
+      ok = false
+      if e == ENOTSUP then
+        unsupported = true
+      elseif e == ENOSYS then
+        if all_errors or some_errors then util.err(errno_msg('setting attributes for ' .. util.quoteaf(dst_path), e)) end
+        break
+      elseif all_errors or (some_errors and e ~= ENODATA) then
         util.err(errno_msg('setting attribute ' .. util.quoteaf(name) .. ' for ' .. util.quoteaf(dst_path), e))
       end
-      ok = false
     end
+  end
+  if unsupported and all_errors then
+    util.err(errno_msg('setting attributes for ' .. util.quoteaf(dst_path), ENOTSUP))
   end
   return ok
 end
