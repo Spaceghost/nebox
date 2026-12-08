@@ -166,7 +166,14 @@ CASES = [
     'xargs -P -1 ./args < words', 'xargs -P x ./args < words', 'xargs -P 2147483648 ./args < words',
     'xargs -P 2147483647 -n1 ./pargs < words | sort', 'xargs --max-procs=4 -n1 ./pargs < words | sort',
     'xargs -n1 -P1 --process-slot-var=SLOT sh -c \'echo $SLOT $0\' < words',
-    'xargs -n1 -P3 --process-slot-var=SLOT sh -c \'echo $SLOT\' < words | sort | uniq -c | wc -l',
+    # A finished child frees its slot. Keep three children alive together
+    # before reading their slot numbers so both runs exercise all three.
+    """rm -f slot.1 slot.2 slot.3
+printf '%s\\n' 1 2 3 | xargs -n1 -P3 --process-slot-var=SLOT timeout 5 sh -c '
+  : > "slot.$1"
+  until [ -f slot.1 ] && [ -f slot.2 ] && [ -f slot.3 ]; do sleep 0.01; done
+  echo "$SLOT"
+' sh | sort""",
     'SLOT=9 xargs -n1 --process-slot-var=SLOT sh -c \'echo ${SLOT-unset}\' < words',
     'xargs --process-slot-var=A=B ./args < words', "xargs --process-slot-var= ./args < words",
     'xargs --process-slot ./args < words', 'xargs --process-slot-v=Q sh -c "echo \\$Q" < words',
