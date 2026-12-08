@@ -16,6 +16,8 @@ require 'nebox.locale'
 
 global regex = @record{}
 
+local function c_memmem(haystack: pointer, n: csize, needle: pointer, size: csize): pointer <cimport 'memmem', cinclude '<string.h>'> end
+
 local OP_CHAR: byte <comptime> = 1
 local OP_ANY: byte <comptime> = 2
 local OP_CLASS: byte <comptime> = 3
@@ -55,6 +57,7 @@ global regex.Prog = @record{
   sets: sequence(regex.Set),
   nsub: integer,
   icase: boolean,
+  literal: string,     -- complete case-sensitive search string when the body contains only literal bytes
   wide: boolean,
   hasref: boolean,      -- program contains a back-reference
   nlanchor: boolean,    -- ^ and $ also match after/before a newline (sed M)
@@ -73,6 +76,17 @@ global regex.Prog = @record{
 }
 
 local Frag = @sequence(regex.Inst)
+
+local function literal_bytes(body: Frag, icase: boolean, wide: boolean): string
+  if icase or #body == 0 then return '' end
+  for i = 1, #body do
+    local ins = body[i]
+    if ins.op ~= OP_CHAR or (wide and (ins.x < 0 or ins.x >= 128)) then return '' end
+  end
+  local result: stringbuilder
+  for i = 1, #body do result:writebyte(body[i].c) end
+  return result:promote()
+end
 
 local function lower(b: byte): byte
   if b >= 65 and b <= 90 then return b + 32 end
@@ -605,6 +619,7 @@ function regex.compile_opts(pat: string, ere: boolean, icase: boolean, newline: 
     if p:at_close() then p.err = (ere or p.glibc_errors) and 'Unmatched ) or \\)' or 'Unmatched \\)' else p.err = 'Invalid regular expression' end
   end
   if p.err.size > 0 then return prog, p.err end
+  prog.literal = literal_bytes(body, icase, prog.wide)
   prog.code:push(inst(OP_SAVE, 0, 0, 0))
   append(&prog.code, body)
   prog.code:push(inst(OP_SAVE, 0, 1, 0))
@@ -1122,6 +1137,7 @@ function regex.compile_posix(pat: string, ere: boolean, icase: boolean, newline:
   local tok = g_fetch(&p, true)
   local body = g_parse_reg_exp(&p, &tok, 0)
   if p.err.size > 0 then return prog, p.err, 0 end
+  prog.literal = literal_bytes(body, icase, false)
   prog.code:push(inst(OP_SAVE, 0, 0, 0))
   append(&prog.code, body)
   prog.code:push(inst(OP_SAVE, 0, 1, 0))
@@ -2076,6 +2092,15 @@ end
 -- Search from `start`; the leftmost match wins, then the longest.
 function regex.Prog:search(text: string, start: isize, caps: *regex.Caps): boolean
   caps_clear(caps)
+  if self.literal.size > 0 then
+    self.toocomplex = false
+    if start < 0 or start + (@isize)(self.literal.size) > (@isize)(text.size) then return false end
+    local found = c_memmem(&text.data[start], text.size - (@usize)(start), self.literal.data, self.literal.size)
+    if found == nilptr then return false end
+    caps.at[0] = (@isize)(found) - (@isize)(text.data)
+    caps.at[1] = caps.at[0] + (@isize)(self.literal.size)
+    return true
+  end
   local anchored = anchored_start(self)
   if anchored and start > 0 then return false end
   local input: RegexInput = {text = text}

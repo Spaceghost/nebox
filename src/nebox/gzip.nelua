@@ -1,6 +1,7 @@
 -- RFC 1951 DEFLATE inside RFC 1952 gzip members, streamed between descriptors.
 ## pragmas.nogc = true
 require 'nebox.sys'
+require 'nebox.crc32'
 
 global gzip = @record{}
 
@@ -20,40 +21,6 @@ local function write_all(fd: cint, buf: *[0]byte, n: integer): boolean
     pos = pos + put
   end
   return true
-end
-
-local crc_table: [4][256]uint32
-local function prepare_crc()
-  if crc_table[0][1] ~= 0 then return end
-  for i = 0, 255 do
-    local c: uint32 = i
-    for j = 1, 8 do
-      if (c & 1) ~= 0 then c = (c >> 1) ~ 0xedb88320 else c = c >> 1 end
-    end
-    crc_table[0][i] = c
-  end
-  for i = 0, 255 do
-    local c = crc_table[0][i]
-    for j = 1, 3 do
-      c = (c >> 8) ~ crc_table[0][c & 255]
-      crc_table[j][i] = c
-    end
-  end
-end
-local function crc_byte(c: uint32, b: byte): uint32
-  return (c >> 8) ~ crc_table[0][(c ~ b) & 255]
-end
-local function crc_block(c: uint32, buf: *[0]byte, n: integer): uint32
-  local i = 0
-  while i + 4 <= n do
-    c = crc_table[3][(c ~ buf[i]) & 255]
-      ~ crc_table[2][((c >> 8) ~ buf[i+1]) & 255]
-      ~ crc_table[1][((c >> 16) ~ buf[i+2]) & 255]
-      ~ crc_table[0][(c >> 24) ~ buf[i+3]]
-    i = i + 4
-  end
-  while i < n do c = crc_byte(c, buf[i]); i = i + 1 end
-  return c
 end
 
 local Reader = @record{
@@ -215,7 +182,7 @@ local dist_extra: [30]byte = {0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,
 
 local Window = @record{fd: cint, buf: [32768]byte, pos: integer, full: boolean, length: uint32, crc: uint32}
 local function flush_window(w: *Window): boolean
-  w.crc = crc_block(w.crc, &w.buf[0], #w.buf)
+  w.crc = crc32.update(w.crc, &w.buf[0], #w.buf)
   w.length = w.length + (@uint32)(#w.buf)
   w.pos, w.full = 0, true
   return w.fd < 0 or write_all(w.fd, &w.buf[0], #w.buf)
@@ -283,22 +250,22 @@ end
 
 local function read_header(r: *Reader): boolean
   -- First magic byte was consumed by the caller.
-  local crc = crc_byte(0xffffffff, 31)
+  local crc = crc32.update_byte(0xffffffff, 31)
   local flags = 0
   for pos = 1, 9 do
     local b = bits(r, 8)
     if b < 0 or (pos == 1 and b ~= 139) or (pos == 2 and b ~= 8) then return false end
     if pos == 3 then flags = b; if (b & 224) ~= 0 then return false end end
-    crc = crc_byte(crc, b)
+    crc = crc32.update_byte(crc, b)
   end
   if (flags & 4) ~= 0 then
     local lo, hi = bits(r, 8), bits(r, 8)
     if lo < 0 or hi < 0 then return false end
-    crc = crc_byte(crc_byte(crc, lo), hi)
+    crc = crc32.update_byte(crc32.update_byte(crc, lo), hi)
     for i = 1, lo + hi*256 do
       local b = bits(r, 8)
       if b < 0 then return false end
-      crc = crc_byte(crc, b)
+      crc = crc32.update_byte(crc, b)
     end
   end
   for flag = 8, 16, 8 do
@@ -307,7 +274,7 @@ local function read_header(r: *Reader): boolean
       repeat
         b = bits(r, 8)
         if b < 0 then return false end
-        crc = crc_byte(crc, b)
+        crc = crc32.update_byte(crc, b)
       until b == 0
     end
   end
@@ -322,7 +289,7 @@ local function check_u32(r: *Reader, expected: uint32): boolean
 end
 
 function gzip.decode(input_fd: cint, output_fd: cint): boolean
-  prepare_crc()
+  crc32.init()
   local r: Reader
   r.fd = input_fd
   local b = bits(&r, 8)
@@ -331,7 +298,7 @@ function gzip.decode(input_fd: cint, output_fd: cint): boolean
     local w: Window
     w.fd, w.crc = output_fd, 0xffffffff
     if not inflate(&r, &w) then return false end
-    local crc = crc_block(w.crc, &w.buf[0], w.pos)
+    local crc = crc32.update(w.crc, &w.buf[0], w.pos)
     if not check_u32(&r, ~crc) or not check_u32(&r, w.length + (@uint32)(w.pos)) then return false end
     if output_fd >= 0 and not write_all(output_fd, &w.buf[0], w.pos) then return false end
     b = bits(&r, 8)
@@ -623,7 +590,7 @@ end
 
 function gzip.encode_level(input_fd: cint, output_fd: cint, level: integer): boolean
   if level < 1 or level > 9 then return false end
-  prepare_crc()
+  crc32.init()
   prepare_codes()
   local w: Writer
   w.fd = output_fd
@@ -644,7 +611,7 @@ function gzip.encode_level(input_fd: cint, output_fd: cint, level: integer): boo
       n = n + got
     end
     if n == 0 then break end
-    crc = crc_block(crc, &buf[start], n)
+    crc = crc32.update(crc, &buf[start], n)
     size = size + (@uint32)(n)
     deflate_block(&w, &idx, &buf[0], start, n, search_depth[level-1])
     if w.failed then return false end

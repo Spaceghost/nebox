@@ -77,6 +77,12 @@ else
   fail=$((fail+1)); failed="$failed ttysize-random"
 fi
 
+if python3 "$(dirname -- "$0")/stream_applets.py" "$BIN" "$W/bin"; then
+  pass=$((pass+1))
+else
+  fail=$((fail+1)); failed="$failed stream-applets"
+fi
+
 # echo / printf
 same echo-plain 'echo hello world'
 same echo-n 'echo -n hi; echo'
@@ -822,6 +828,9 @@ expect factor-near-square '5316911983139663417828251946283171871: 23058430092136
 exit=0' 'factor 5316911983139663417828251946283171871 99999999999999999999999999999999999999'
 same factor-bad 'factor abc 2>/dev/null; echo $?'
 # sed
+same sed-literal-reuse 'printf "a.b aXb a.b\n" | sed -n -e "/a\\.b/s//[&]/2p"'
+same sed-literal-binary 'printf "aa\000x\naa\000aa\n" | sed -z "s/aa/X/g"'
+same sed-literal-utf8 'printf "éaéaß\n" | LC_ALL=C.UTF-8 sed "s/a/Q/g;s/é/E/2"'
 same sed-s 'sed "s/a/X/" words.txt'
 same sed-s-g 'sed "s/a/X/g" words.txt'
 same sed-s-n 'sed -n "s/alpha/ALPHA/p" words.txt'
@@ -1230,11 +1239,11 @@ exit=0' '
   run-parts jobs
 '
 if [ -L "$W/bin/init" ]; then
-  expect list-count-theseus '143
+  expect list-count-theseus '146
 exit=0' "$BIN --list | wc -l"
   expect init-requires-pid1 'exit=2' 'init'
 else
-  expect list-count '142
+  expect list-count '145
 exit=0' "$BIN --list | wc -l"
 fi
 

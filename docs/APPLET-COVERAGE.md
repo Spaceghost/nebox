@@ -6,10 +6,10 @@ The standalone Nebox binary reports executable applets through `--list`. Toybox 
 
 | Upstream catalog | Covered | Missing | Total |
 |---|---:|---:|---:|
-| Both projects | 121 | 151 | 272 |
+| Both projects | 124 | 148 | 272 |
 | BusyBox only | 5 | 162 | 167 |
 | Toybox only | 26 | 59 | 85 |
-| Union | 152 | 372 | 524 |
+| Union | 155 | 369 | 524 |
 
 ## Applet names
 
@@ -79,7 +79,7 @@ A dash in a Nebox column means neither upstream requires that form.
 | `count` |  | yes | Missing | — |
 | `cp` | yes | yes | Registered | — |
 | `cpio` | yes | yes | Missing | — |
-| `crc32` | yes | yes | Missing | — |
+| `crc32` | yes | yes | Registered | — |
 | `crond` | yes | yes | Registered | — |
 | `crontab` | yes | yes | Missing | — |
 | `cryptpw` | yes |  | Missing | — |
@@ -110,7 +110,7 @@ A dash in a Nebox column means neither upstream requires that form.
 | `dmesg` | yes | yes | Missing | — |
 | `dnsd` | yes |  | Missing | — |
 | `dnsdomainname` | yes | yes | Registered | — |
-| `dos2unix` | yes | yes | Missing | — |
+| `dos2unix` | yes | yes | Registered | — |
 | `dpkg` | yes |  | Missing | — |
 | `dpkg-deb` | yes |  | Missing | — |
 | `du` | yes | yes | Registered | — |
@@ -502,7 +502,7 @@ A dash in a Nebox column means neither upstream requires that form.
 | `unicode` |  | yes | Missing | — |
 | `uniq` | yes | yes | Registered | — |
 | `unit` | yes |  | Missing | — |
-| `unix2dos` | yes | yes | Missing | — |
+| `unix2dos` | yes | yes | Registered | — |
 | `unlink` | yes | yes | Registered | — |
 | `unlzma` | yes |  | Missing | — |
 | `unlzop` | yes |  | Missing | — |

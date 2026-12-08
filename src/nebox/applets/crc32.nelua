@@ -1,0 +1,45 @@
+## pragmas.nogc = true
+require 'string'
+require 'sequence'
+require 'nebox.crc32'
+require 'nebox.util'
+
+local function checksum(name: string, named: boolean): boolean
+  local fd: cint = 0
+  if name ~= '-' then
+    fd = sys.open(name, sys.O_RDONLY, 0)
+    if fd < 0 then util.perror(name); return false end
+  end
+  local buf: [65536]byte
+  local crc: uint32 = 0xffffffff
+  local ok = true
+  while true do
+    local n = sys.read(fd, &buf, #buf)
+    if n < 0 then
+      if sys.errno() == sys.EINTR then continue end
+      util.perror(name); ok = false; break
+    end
+    if n == 0 then break end
+    crc = crc32.update(crc, &buf[0], n)
+  end
+  if name ~= '-' and sys.close(fd) ~= 0 then util.perror(name); ok = false end
+  if not ok then return false end
+  local line = string.format('%08x', ~crc)
+  if named then line = line .. ' ' .. name end
+  line = line .. '\n'
+  if not util.write_all(1, line.data, line.size) then util.perror('standard output'); return false end
+  return true
+end
+
+global function applet_crc32(args: sequence(string)): integer
+  local parser = util.getopt(args, '', nilptr, 0)
+  if parser:next() ~= -1 then return 1 end
+  local files = parser:operands()
+  crc32.init()
+  if #files == 0 then return checksum('-', false) and 0 or 1 end
+  local ok = true
+  for _, name in ipairs(files) do
+    if not checksum(name, true) then ok = false end
+  end
+  return ok and 0 or 1
+end

@@ -67,6 +67,8 @@ require 'nebox.applets.mktemp'
 require 'nebox.applets.realpath'
 require 'nebox.applets.id'
 require 'nebox.applets.wc'
+require 'nebox.applets.crc32'
+require 'nebox.applets.dos2unix'
 require 'nebox.applets.expand'
 require 'nebox.applets.awk'
 require 'nebox.applets.sh'
@@ -107,9 +109,9 @@ local applets: []Applet = {
   {'basenc', applet_basenc}, {'basename', applet_basename},
   {'cat', applet_cat}, {'chgrp', applet_chgrp}, {'chmod', applet_chmod},
   {'chown', applet_chown}, {'chroot', applet_chroot}, {'cksum', applet_cksum}, {'clear', applet_clear}, {'cmp', applet_cmp}, {'comm', applet_comm},
-  {'cp', applet_cp}, {'crond', applet_crond}, {'csplit', applet_csplit}, {'cut', applet_cut}, {'date', applet_date}, {'dd', applet_dd},
+  {'cp', applet_cp}, {'crc32', applet_crc32}, {'crond', applet_crond}, {'csplit', applet_csplit}, {'cut', applet_cut}, {'date', applet_date}, {'dd', applet_dd},
   {'df', applet_df}, {'diff', applet_diff}, {'dir', applet_dir}, {'dircolors', applet_dircolors}, {'dirname', applet_dirname}, {'dnsdomainname', applet_hostname},
-  {'domainname', applet_hostname}, {'du', applet_du},
+  {'domainname', applet_hostname}, {'dos2unix', applet_newlines}, {'du', applet_du},
   {'echo', applet_echo}, {'egrep', applet_grep}, {'env', applet_env}, {'expand', applet_expand}, {'expr', applet_expr},
   {'factor', applet_factor}, {'false', applet_false}, {'fgrep', applet_grep}, {'find', applet_find}, {'fmt', applet_fmt},
   {'fold', applet_fold}, {'free', applet_free}, {'fsync', applet_fsync}, {'grep', applet_grep},
@@ -129,7 +131,7 @@ local applets: []Applet = {
   {'test', applet_test}, {'timeout', applet_timeout}, {'touch', applet_touch},
   {'tr', applet_tr}, {'true', applet_true}, {'truncate', applet_truncate},
   {'tsort', applet_tsort}, {'tty', applet_tty}, {'ttysize', applet_ttysize}, {'umount', applet_umount},
-  {'uname', applet_uname}, {'unexpand', applet_unexpand}, {'uniq', applet_uniq}, {'unlink', applet_unlink}, {'uptime', applet_uptime}, {'users', applet_users}, {'usleep', applet_usleep}, {'uuidgen', applet_uuidgen}, {'vdir', applet_vdir}, {'wc', applet_wc},
+  {'uname', applet_uname}, {'unexpand', applet_unexpand}, {'uniq', applet_uniq}, {'unix2dos', applet_newlines}, {'unlink', applet_unlink}, {'uptime', applet_uptime}, {'users', applet_users}, {'usleep', applet_usleep}, {'uuidgen', applet_uuidgen}, {'vdir', applet_vdir}, {'wc', applet_wc},
   {'which', applet_which}, {'who', applet_who}, {'whoami', applet_whoami}, {'xargs', applet_xargs},
   {'yes', applet_yes}, {'ypdomainname', applet_hostname}, {'zcat', applet_zcat},
 }

@@ -21,6 +21,7 @@ require 'nebox.regex'
 local function c_realloc(p: pointer, n: csize): pointer <cimport 'realloc', cinclude '<stdlib.h>'> end
 local function c_memcpy(d: pointer, s: pointer, n: csize): pointer <cimport 'memcpy', cinclude '<string.h>'> end
 local function c_memmove(d: pointer, s: pointer, n: csize): pointer <cimport 'memmove', cinclude '<string.h>'> end
+local function c_memchr(p: pointer, c: cint, n: csize): pointer <cimport 'memchr', cinclude '<string.h>'> end
 local function c_mkstemp(t: cstring): cint <cimport 'mkstemp', cinclude '<stdlib.h>'> end
 local function c_fchmod(fd: cint, mode: cuint): cint <cimport 'fchmod', cinclude '<sys/stat.h>'> end
 local function c_fchown(fd: cint, uid: cuint, gid: cuint): cint <cimport 'fchown', cinclude '<unistd.h>'> end
@@ -284,11 +285,10 @@ local function in_getdelim(f: *In, delim: byte, out: *Buf): isize
   while true do
     local s = f.pos
     local e = f.len
-    local i = s
-    while i < e and f.buf[i] ~= delim do i = i + 1 end
-    if i < e then
-      out:add(&f.buf[s], i - s + 1)
-      f.pos = i + 1
+    local found = c_memchr(&f.buf[s], delim, e - s)
+    if found ~= nilptr then
+      f.pos = (@usize)(found) - (@usize)(f.buf) + 1
+      out:add(&f.buf[s], f.pos - s)
       return (@isize)(out.len)
     end
     out:add(&f.buf[s], e - s)

@@ -1,0 +1,98 @@
+## pragmas.nogc = true
+require 'string'
+require 'sequence'
+require 'nebox.canonicalize'
+require 'nebox.util'
+
+local function mkstemp(path: cstring): cint <cimport 'mkstemp', cinclude '<stdlib.h>'> end
+local function fchmod(fd: cint, mode: cuint): cint <cimport 'fchmod', cinclude '<sys/stat.h>'> end
+local function fchown(fd: cint, uid: cuint, gid: cuint): cint <cimport 'fchown', cinclude '<unistd.h>'> end
+local O_NONBLOCK: cint <comptime> = 0x800
+
+local function convert(input: cint, output: cint, to_dos: boolean): boolean
+  local buf: [65537]byte
+  local out: [131074]byte
+  local carry = 0
+  while true do
+    local n = sys.read(input, &buf[carry], #buf - 1)
+    if n < 0 then
+      if sys.errno() == sys.EINTR then continue end
+      return false
+    end
+    if n == 0 then return util.write_all(output, &buf[0], carry) end
+    local size = n + carry
+    -- Defer a trailing CR until its successor or EOF is known.
+    carry = buf[size - 1] == 13 and 1 or 0
+    size = size - carry
+    local used = 0
+    for i = 0, < size do
+      local c = buf[i]
+      if c == 10 then
+        local after_cr = i > 0 and buf[i - 1] == 13
+        if to_dos and not after_cr then out[used] = 13; used = used + 1
+        elseif not to_dos and after_cr then used = used - 1 end
+      end
+      out[used] = c
+      used = used + 1
+    end
+    if not util.write_all(output, &out[0], used) then return false end
+    if carry ~= 0 then buf[0] = 13 end
+  end
+end
+
+local function convert_file(name: string, to_dos: boolean): boolean
+  if name == '-' then
+    if convert(0, 1, to_dos) then return true end
+    util.perror(name); return false
+  end
+  local path, err = canon.canonicalize(name, canon.CAN_EXISTING)
+  if err ~= 0 then util.err(name .. ': ' .. sys.strerror(err)); return false end
+  local fd = sys.open(path, sys.O_RDONLY | sys.O_NOFOLLOW | O_NONBLOCK, 0)
+  if fd < 0 then util.perror(name); return false end
+  local source: sys.Stat
+  if sys.fstat(fd, &source) ~= 0 then util.perror(name); sys.close(fd); return false end
+  if (source.st_mode & sys.S_IFMT) ~= sys.S_IFREG then
+    util.err(name .. ': not a regular file'); sys.close(fd); return false
+  end
+  local temp = util.dirname(path) .. '/.nebox-eol.XXXXXX'
+  local out = mkstemp((@cstring)(temp.data))
+  if out < 0 then util.perror(name); sys.close(fd); return false end
+  local ok = convert(fd, out, to_dos)
+  if not ok then util.perror(name) end
+  if sys.close(fd) ~= 0 then util.perror(name); ok = false end
+  local target: sys.Stat
+  if ok and (sys.fstat(out, &target) ~= 0
+      or ((target.st_uid ~= source.st_uid or target.st_gid ~= source.st_gid)
+        and fchown(out, source.st_uid, source.st_gid) ~= 0)
+      or fchmod(out, source.st_mode & 0x1ff) ~= 0) then util.perror(name); ok = false end
+  if sys.close(out) ~= 0 then util.perror(name); ok = false end
+  if ok then
+    if sys.lstat(path, &target) ~= 0 then util.perror(name); ok = false
+    elseif source.st_dev ~= target.st_dev or source.st_ino ~= target.st_ino then
+      util.err(name .. ': input changed during conversion'); ok = false
+    elseif sys.rename(temp, path) ~= 0 then util.perror(name); ok = false end
+  end
+  if not ok then sys.unlink(temp) end
+  return ok
+end
+
+global function applet_newlines(args: sequence(string)): integer
+  local to_dos = util.applet == 'unix2dos'
+  local direction: integer = 0
+  local parser = util.getopt(args, 'du', nilptr, 0)
+  while true do
+    local c = parser:next()
+    if c == -1 then break end
+    if c ~= 100 and c ~= 117 then return 1 end
+    if direction ~= 0 and direction ~= c then util.err('-d and -u are mutually exclusive'); return 1 end
+    direction = c
+    to_dos = c == 100
+  end
+  local files = parser:operands()
+  if #files == 0 then files:push('-') end
+  local ok = true
+  for _, name in ipairs(files) do
+    if not convert_file(name, to_dos) then ok = false end
+  end
+  return ok and 0 or 1
+end

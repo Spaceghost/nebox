@@ -110,6 +110,12 @@ with open(os.path.join(d, 'in'), 'wb') as f:
 cases = []
 for c in FIXED:
     cases.append((c, None))
+for eol, mode in [(b'\n', ''), (b'\0', '-z')]:
+    for width in (65534, 65535, 65536, 131073):
+        field = b'x' * width
+        data = eol.join((b'a||b|c', field, field + b'||tail', b'left|' + field + b'||', b'|'))
+        for opts in ('-f 2,4', '-s -f 1-3', '--complement -f 2-3 --output-delimiter=::'):
+            cases.append(("@cut -d '|' %s %s in" % (mode, opts), data))
 for _ in range(CASES):
     c = cut_case() if rng.random() < 0.5 else uniq_case()
     cases.append((c, open(os.path.join(d, 'in'), 'rb').read()))

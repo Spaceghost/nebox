@@ -206,17 +206,60 @@ local function cut_units(r: *Input, characters: boolean)
   end
 end
 
+local function c_memchr(p: pointer, c: cint, n: csize): pointer <cimport 'memchr', cinclude '<string.h>'> end
+
+local function find_byte(r: *Input, start: integer, limit: integer, value: byte): integer
+  if start == limit then return limit end
+  local p = c_memchr(&r.buf[start], value, limit - start)
+  if p == nilptr then return limit end
+  return (@integer)(p) - (@integer)(&r.buf[0])
+end
+
+-- When a whole record is available, write each chosen field directly from
+-- the input buffer. The streaming path below handles records spanning reads.
+local function cut_record(r: *Input, stop: integer)
+  local pos = r.pos
+  local sep = find_byte(r, pos, stop, delim)
+  if sep == stop then
+    if not suppress_non_delimited then util.writebytes(&r.buf[pos], stop + 1 - pos) end
+    return
+  end
+  local field: uint64 = 1
+  local printed = false
+  while true do
+    if print_kth(field) then
+      if printed then util.write(out_delim) end
+      if sep > pos then util.writebytes(&r.buf[pos], sep - pos) end
+      printed = true
+    end
+    if sep == stop then break end
+    next_item(&field)
+    if frp[cur].lo == UMAX then break end
+    pos = sep + 1
+    sep = find_byte(r, pos, stop, delim)
+  end
+  cur = 1
+  util.writebyte(line_delim)
+end
+
 local function cut_fields(r: *Input)
   local field_idx: uint64 = 1
   local found_any = false
   cur = 1
-  local c = getc(r)
-  if c == -1 then return end
-  ungetc(r, c)
-  c = 0
+  if not refill(r) then return end
+  local c = 0
   local buffer_first_field = suppress_non_delimited ~= (not print_kth(1))
   local field1: sequence(byte)
   while true do
+    if field_idx == 1 and delim ~= line_delim and r.pos < r.len then
+      local stop = find_byte(r, r.pos, r.len, line_delim)
+      if stop < r.len then
+        cut_record(r, stop)
+        r.pos = stop + 1
+        c = line_delim
+        continue
+      end
+    end
     if field_idx == 1 and buffer_first_field then
       -- getndelim2: up to and including delim or line_delim
       field1:clear()

@@ -38,6 +38,19 @@ one shell command twice from identical fixture trees, once with the
 container's coreutils and once with nebox first on `PATH`, and compares
 stdout, exit status, and the resulting directory tree.
 
+To time nebox alongside BusyBox, Toybox, RustBox and an earlier build, run
+the following inside the Linux container with the binaries installed.
+
+```sh
+python3 tools/compare_multicall.py --nebox build/nebox --busybox /usr/bin/busybox \
+  --toybox /usr/bin/toybox --rustbox /usr/bin/rustbox > timings.json
+```
+
+The runner checks output and exit status against GNU tools or Python before
+timing each command. It records missing applets, mismatches, binary hashes,
+raw samples and medians. Use `--baseline PATH` to include an older nebox
+and `--only 'cut field'` to repeat one workload.
+
 ## Build runner for the distro bootstrap
 
 `nebuild` is maintained in [Spaceghost/nebuild](https://github.com/Spaceghost/nebuild).
@@ -155,14 +168,24 @@ The [coverage report](docs/APPLET-COVERAGE.md) compares Nebox with every applet 
 
 ```
 [ arch awk b2sum base32 base64 basename basenc cat chgrp chmod chown chroot cksum clear cmp comm
-cp crond csplit cut date dd df diff dir dircolors dirname dnsdomainname domainname du echo egrep env expand expr
+cp crc32 crond csplit cut date dd df diff dir dircolors dirname dnsdomainname domainname dos2unix du echo egrep env expand expr
 factor false fgrep find fmt fold free fsync getty grep groups gunzip gzip hd head hexdump hostid hostname id install
 join kill link ln logname ls lsmod mcookie md5sum mkdir mkfifo mknod mktemp mount mv nice nisdomainname nl nohup nproc nsh od paste
 patch pathchk pidof pinky printenv printf pwd pwdx readlink realpath rev rm rmdir run-parts sed seq setsid sh sha1sum
 sha224sum sha256sum sha384sum sha512sum shuf sleep sort split stat strings sum
 sync syslogd tac tail tar tee test timeout touch tr true truncate tsort tty ttysize umount uname unexpand
-uniq unlink uptime users usleep uuidgen vdir wc which who whoami xargs yes ypdomainname zcat
+uniq unix2dos unlink uptime users usleep uuidgen vdir wc which who whoami xargs yes ypdomainname zcat
 ```
+
+`crc32` prints the eight-digit IEEE CRC-32 in lowercase hexadecimal.
+With file operands it appends each name, including a single filename,
+as BusyBox does. With no operands it reads stdin and prints just the checksum.
+
+`dos2unix` converts CRLF to LF and `unix2dos` adds CR before bare LF.
+Both preserve lone CR bytes, as Toybox does, and accept BusyBox's `-u` and
+`-d` direction switches. With no operands or a `-` operand they filter
+stdin to stdout. File operands are converted in place, following symlinks
+and preserving ownership and ordinary permissions.
 
 `egrep` selects extended regular expressions and `fgrep` selects fixed
 strings in the native grep implementation. `clear` homes the cursor and
