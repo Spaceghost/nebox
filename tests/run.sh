@@ -21,6 +21,8 @@ printf 'no trailing newline' > "$W/fixture/nonl.txt"
 printf 'a:b:c\nd:e:f\nnodelim\n' > "$W/fixture/fields.txt"
 printf 'Apple\nbanana\napple\nBanana\ncherry\n' > "$W/fixture/case.txt"
 head -c 200000 /dev/urandom > "$W/fixture/big.bin"
+head -c 65535 /dev/zero | tr '\000' '\012' > "$W/fixture/dense-lines.txt"
+printf 'x\n' >> "$W/fixture/dense-lines.txt"
 printf 'deep file\n' > "$W/fixture/sub/deep/file"
 ln -s words.txt "$W/fixture/link"
 : > "$W/fixture/zero"
@@ -119,6 +121,7 @@ same tail-multi 'tail -n 1 words.txt nums.txt'
 # wc
 same wc-default 'wc words.txt'
 same wc-l 'wc -l < words.txt'
+same wc-l-block 'wc -l dense-lines.txt; wc -l < dense-lines.txt'
 same wc-multi 'wc -l -w words.txt spaces.txt nonl.txt'
 same wc-c 'wc -c big.bin'
 same wc-L 'wc -L spaces.txt'

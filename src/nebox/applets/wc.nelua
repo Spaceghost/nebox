@@ -138,8 +138,17 @@ local function wc(fd: cint, name: string, has_name: boolean, fs: *FStatus, curre
       bytes = bytes + (@uint64)(n)
       if not count_complicated then
         local newlines: uint64 = 0
-        for i = 0, < n do
+        local i: integer = 0
+        while i + 8 <= n do
+          newlines = newlines + (buf[i] == 10 and 1 or 0) + (buf[i+1] == 10 and 1 or 0)
+              + (buf[i+2] == 10 and 1 or 0) + (buf[i+3] == 10 and 1 or 0)
+              + (buf[i+4] == 10 and 1 or 0) + (buf[i+5] == 10 and 1 or 0)
+              + (buf[i+6] == 10 and 1 or 0) + (buf[i+7] == 10 and 1 or 0)
+          i = i + 8
+        end
+        while i < n do
           if buf[i] == 10 then newlines = newlines + 1 end
+          i = i + 1
         end
         lines = lines + newlines
         continue
