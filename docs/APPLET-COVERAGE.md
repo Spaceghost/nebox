@@ -6,10 +6,10 @@ The standalone Nebox binary reports executable applets through `--list`. Toybox 
 
 | Upstream catalog | Covered | Missing | Total |
 |---|---:|---:|---:|
-| Both projects | 124 | 148 | 272 |
+| Both projects | 125 | 147 | 272 |
 | BusyBox only | 5 | 162 | 167 |
 | Toybox only | 26 | 59 | 85 |
-| Union | 155 | 369 | 524 |
+| Union | 156 | 368 | 524 |
 
 ## Applet names
 
@@ -299,7 +299,7 @@ A dash in a Nebox column means neither upstream requires that form.
 | `modprobe` | yes | yes | Missing | — |
 | `more` | yes | yes | Missing | — |
 | `mount` | yes | yes | Registered | — |
-| `mountpoint` | yes | yes | Missing | — |
+| `mountpoint` | yes | yes | Registered | — |
 | `mpstat` | yes |  | Missing | — |
 | `mt` | yes |  | Missing | — |
 | `mv` | yes | yes | Registered | — |

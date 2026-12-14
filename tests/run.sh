@@ -1241,12 +1241,20 @@ exit=0' '
   run-parts -t jobs
   run-parts jobs
 '
+expect mountpoint-root '/ is a mountpoint
+exit=0' 'mountpoint /'
+expect mountpoint-directory 'sub is not a mountpoint
+exit=1' 'mkdir sub; mountpoint sub'
+expect mountpoint-quiet 'exit=1' 'mkdir sub; mountpoint -q sub'
+expect mountpoint-device-number 'matches
+exit=0' 'test "$(mountpoint -d /)" = "$(stat -c %Hd:%Ld /)" && echo matches'
+expect mountpoint-device-reject 'exit=1' 'mountpoint -qx /dev/null'
 if [ -L "$W/bin/init" ]; then
-  expect list-count-theseus '146
+  expect list-count-theseus '147
 exit=0' "$BIN --list | wc -l"
   expect init-requires-pid1 'exit=2' 'init'
 else
-  expect list-count '145
+  expect list-count '146
 exit=0' "$BIN --list | wc -l"
 fi
 

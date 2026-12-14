@@ -1,0 +1,68 @@
+-- Directory mount checks, including bind mounts within the same filesystem.
+## pragmas.nogc = true
+require 'nebox.sys'
+require 'nebox.util'
+require 'nebox.mountlist'
+require 'nebox.canonicalize'
+
+local function dev_major(d: culong): cuint <cimport 'major', cinclude '<sys/sysmacros.h>'> end
+local function dev_minor(d: culong): cuint <cimport 'minor', cinclude '<sys/sysmacros.h>'> end
+local function print_dev(d: culong)
+  util.line(tostring(dev_major(d)) .. ':' .. tostring(dev_minor(d)))
+end
+
+local opts: []util.LongOpt = {
+  {'quiet',0,'q'_b}, {'fs-devno',0,'d'_b}, {'devno',0,'x'_b}, {'help',0,128},
+}
+
+global function applet_mountpoint(args: sequence(string)): integer
+  local o = util.parsel(args,'qdnx',&opts[0],#opts)
+  if not o:ok() then util.optfail(o); return 1 end
+  if o:has(string.char(128)) then
+    util.line('Usage: mountpoint [-qdn] DIRECTORY | mountpoint [-q] -x BLOCK_DEVICE')
+    return 0
+  end
+  if #o.operands ~= 1 then return util.die('expected one path') end
+  local path = o.operands[1]
+  local quiet = o:has('q')
+  local st: sys.Stat
+  if o:has('x') then
+    if sys.stat(path,&st) ~= 0 then if not quiet then util.perror(path) end; return 1 end
+    if (st.st_mode & sys.S_IFMT) ~= sys.S_IFBLK then
+      if not quiet then util.err(path .. ': not a block device') end
+      return 1
+    end
+    print_dev(st.st_rdev)
+    return 0
+  end
+  if sys.lstat(path,&st) ~= 0 then if not quiet then util.perror(path) end; return 1 end
+  if (st.st_mode & sys.S_IFMT) ~= sys.S_IFDIR then
+    if not quiet then util.err(path .. ': Not a directory') end
+    return 1
+  end
+  local parent: sys.Stat
+  if sys.stat(path .. '/..',&parent) ~= 0 then if not quiet then util.perror(path) end; return 1 end
+  local mounted = st.st_dev ~= parent.st_dev or st.st_ino == parent.st_ino
+  local device = 'UNKNOWN'
+  if not mounted or o:has('n') then
+    local canonical, err = canon.canonicalize(path,canon.CAN_EXISTING)
+    if err ~= 0 then if not quiet then util.err(path .. ': ' .. sys.cstr(sys.strerror(err))) end; return 1 end
+    local entries, readable = mountlist.read()
+    if readable then
+      for i=1,#entries do
+        local e = &entries[i]
+        if e.mountdir == canonical then mounted = true end
+        if o:has('n') and e.dev == st.st_dev and e.devname.size > 0 and e.devname:byte(1) == 47 then
+          local node: sys.Stat
+          if sys.stat(e.devname,&node) == 0 and (node.st_mode & sys.S_IFMT) == sys.S_IFBLK and node.st_rdev == st.st_dev then device = e.devname end
+        end
+      end
+    end
+  end
+  if o:has('d') then print_dev(st.st_dev) end
+  if o:has('n') then util.line(device .. ' ' .. path) end
+  if not quiet and not o:has('d') and not o:has('n') then
+    util.line(path .. (mounted and ' is a mountpoint' or ' is not a mountpoint'))
+  end
+  return mounted and 0 or 1
+end

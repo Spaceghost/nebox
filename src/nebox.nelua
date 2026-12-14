@@ -65,6 +65,7 @@ require 'nebox.applets.hexdump'
 require 'nebox.applets.sort'
 require 'nebox.applets.mktemp'
 require 'nebox.applets.realpath'
+require 'nebox.applets.mountpoint'
 require 'nebox.applets.id'
 require 'nebox.applets.wc'
 require 'nebox.applets.crc32'
@@ -119,7 +120,7 @@ local applets: []Applet = {
   {'hostid', applet_hostid}, {'hostname', applet_hostname}, {'id', applet_id}, {'install', applet_install}, {'join', applet_join},
   {'kill', applet_kill}, {'link', applet_link}, {'ln', applet_ln}, {'logname', applet_logname}, {'ls', applet_ls}, {'lsmod', applet_lsmod},
   {'mcookie', applet_mcookie}, {'md5sum', applet_md5sum}, {'mkdir', applet_mkdir}, {'mkfifo', applet_mkfifo}, {'mknod', applet_mknod}, {'mktemp', applet_mktemp},
-  {'mount', applet_mount}, {'mv', applet_mv}, {'nice', applet_nice}, {'nisdomainname', applet_hostname}, {'nl', applet_nl}, {'nohup', applet_nohup}, {'nproc', applet_nproc}, {'nsh', applet_nsh}, {'od', applet_od},
+  {'mount', applet_mount}, {'mountpoint', applet_mountpoint}, {'mv', applet_mv}, {'nice', applet_nice}, {'nisdomainname', applet_hostname}, {'nl', applet_nl}, {'nohup', applet_nohup}, {'nproc', applet_nproc}, {'nsh', applet_nsh}, {'od', applet_od},
   {'paste', applet_paste}, {'patch', applet_patch}, {'pathchk', applet_pathchk}, {'pidof', applet_pidof}, {'pinky', applet_pinky}, {'printenv', applet_printenv}, {'printf', applet_printf},
   {'pwd', applet_pwd}, {'pwdx', applet_pwdx}, {'readlink', applet_readlink}, {'realpath', applet_realpath},
   {'rev', applet_rev}, {'rm', applet_rm}, {'rmdir', applet_rmdir}, {'run-parts', applet_runparts}, {'sed', applet_sed},
