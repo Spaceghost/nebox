@@ -68,6 +68,22 @@ SETUP = (
     'sh -c "read x <&3" & A=$!; setsid sh -c "read x <&4" & G=$!; '
     'until kill -0 -$G; do :; done; } 2>/dev/null; '
 )
+# For duplicate fatal operands the shell could reap A between the two syscalls.
+# Its own parent holds the PID until the command finishes, then reports A's status.
+HOLD_PID = '''import os, sys
+pid = os.fork()
+if pid == 0:
+    os.read(3, 1)
+    os._exit(0)
+with open(sys.argv[1], 'w') as ready:
+    print(pid, file=ready)
+os.read(5, 1)
+_, status = os.waitpid(pid, 0)
+sys.exit(128 + os.WTERMSIG(status) if os.WIFSIGNALED(status) else os.WEXITSTATUS(status))
+'''
+with open(os.path.join(d, 'hold_pid.py'), 'w') as helper:
+    helper.write(HOLD_PID)
+
 # The cleanup uses builtins, and the shell's job messages can vary by timing.
 AFTER = (
     '; echo "rc=$?"; { : > "$D/done"; kill -CONT $A $G; '
@@ -119,7 +135,13 @@ def run(c, which):
     args, live = c
     prog = 'env kill' if which == 'ref' else NEBOX + ' kill'
     cmd = prog + ' ' + args
-    script = (SETUP + cmd + AFTER) if live else (cmd + '; echo "rc=$?"')
+    setup, after = SETUP, AFTER
+    if args in ('$A $A', '-9 $A $A'):
+        setup = setup.replace('sh -c "read x <&3" & A=$!;',
+                              'mkfifo "$D/reap"; exec 5<>"$D/reap"; '
+                              'python3 -I "$D/../hold_pid.py" "$D/fifo" & holder=$!; read A < "$D/fifo";')
+        after = after.replace('wait $A;', 'printf x >&5; wait $holder;')
+    script = (setup + cmd + after) if live else (cmd + '; echo "rc=$?"')
     argv = NS + ['setsid', 'sh', '-c', 'D=$1; ' + script, 'sh', os.path.join(d, which + str(abs(hash(c))))]
     os.makedirs(argv[-1], exist_ok=True)
     p = subprocess.run(argv, cwd=d, env=env, capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
