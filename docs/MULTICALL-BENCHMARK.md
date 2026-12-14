@@ -1,6 +1,17 @@
 # Multicall performance on Linux x86-64
 
-Nebox added `crc32`, `dos2unix` and `unix2dos`. In the December 7, 2026 run, all three matched the reference output and ran faster than the BusyBox and Toybox versions. RustBox did not provide these commands. The standalone Nebox build now covers 155 of the 524 names in the combined BusyBox and Toybox catalogs. [Applet coverage](APPLET-COVERAGE.md)
+On December 14, 2026, the Nebox shell completed a 2,000-iteration counter in 2.344 ms on one i7-9700K core. Dash took 3.239 ms and GNU Bash took 7.388 ms. All eleven shells printed the same result. The separate 19-workload comparison covers GNU utilities, Nebox, BusyBox, Toybox and RustBox. [Shell samples](https://nelua.tech/shootouts/#nsh-counter) · [Utility workloads and samples](https://nelua.tech/nebox/#multicall)
+
+Run the five-way comparison on Linux with all four toolbox executables available. Choose an available CPU and install GNU coreutils, grep, sed, findutils, gzip and Bash.
+
+```sh
+python3 tools/compare_multicall.py --nebox ./build/nebox --busybox /path/to/busybox \
+  --toybox /path/to/toybox --rustbox /path/to/rustbox --gnu --cpu 0 --rounds 20 > results.json
+```
+
+## December 7
+
+Nebox added `crc32`, `dos2unix` and `unix2dos`. In the December 7, 2026 run, all three matched the reference output and ran faster than the BusyBox and Toybox versions. RustBox did not provide these commands. That build covered 155 of the 524 names in the combined BusyBox and Toybox catalogs. The December 14 build adds `mountpoint` and covers 156. [Applet coverage](APPLET-COVERAGE.md)
 
 On 131,072 log records, choosing the third field with `cut` went from 31.71 ms to 7.88 ms. Replacing the literal `node-` with `host-` using `sed` went from 155.43 ms to 23.98 ms. The benchmark ran the preceding Nebox build alongside the new one. [Tested source](https://github.com/Spaceghost/nebox/commit/82a5f423307dc4d3c47e9accc18e7ef2fdea2874) · [Previous source](https://github.com/Spaceghost/nebox/commit/cb5d7f513f26f048689328e707acba200a047dc8)
 
