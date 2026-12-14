@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import random
+import shutil
 import statistics
 import subprocess
 import sys
@@ -97,7 +98,38 @@ def reference(case, env):
     return canonical(data, case.compare)
 
 
+def prepare_gnu(env):
+    families = {app: "GNU coreutils" for app in ("true", "cat", "wc", "cut", "sort", "tr", "tail")}
+    families.update(grep="GNU grep", sed="GNU sed", find="GNU findutils", sh="GNU bash", gzip="gzip ")
+    links = Path("links", "gnu").resolve()
+    links.mkdir(parents=True)
+    tools = {}
+    for app, family in families.items():
+        path = shutil.which("bash" if app == "sh" else app, path=env["PATH"])
+        if not path:
+            continue
+        version = subprocess.run([path, "--version"], capture_output=True, text=True, env=env, timeout=5)
+        lines = version.stdout.splitlines()
+        if version.returncode or not lines or family not in lines[0]:
+            continue
+        if app == "gzip" and "Free Software Foundation" not in version.stdout:
+            continue
+        (links / app).symlink_to(path)
+        tools[app] = dict(program=Path(path).name, version=lines[0], sha256=digest(Path(path).read_bytes()))
+    return dict(tools=tools, applets=sorted(tools)), dict(env, PATH=str(links))
+
+
+def command(binary, argv, env):
+    if binary is not None:
+        return [binary, *argv]
+    program = os.path.join(env["PATH"], argv[0])
+    options = ["--posix"] if argv[0] == "sh" else []
+    return [program, *options, *argv[1:]]
+
+
 def prepare(name, binary, env):
+    if name == "gnu":
+        return prepare_gnu(env)
     listing = "--long" if name == "toybox" else "--list"
     output = subprocess.check_output([binary, listing], env=env, text=True)
     names = sorted({Path(x).name for x in output.split()})
@@ -118,7 +150,7 @@ def validate(binary, case, env, names, expected):
         return {"state": "unavailable", "missing": missing}
     with open(case.stdin, "rb") as source:
         try:
-            proc = subprocess.run([binary, *argv], stdin=source, capture_output=True, env=env, timeout=60)
+            proc = subprocess.run(command(binary, argv, env), stdin=source, capture_output=True, env=env, timeout=60)
         except subprocess.TimeoutExpired:
             return {"state": "timeout", "argv": argv}
     result = {"status": proc.returncode, "output_bytes": len(proc.stdout), "argv": argv}
@@ -133,19 +165,19 @@ def validate(binary, case, env, names, expected):
 
 
 def sample(binary, case, env, out, err, outcome):
-    args = [binary, *outcome["argv"]]
+    args = command(binary, outcome["argv"], env)
     out.seek(0)
     out.truncate()
     actions = [(os.POSIX_SPAWN_OPEN, 0, case.stdin, os.O_RDONLY, 0),
                (os.POSIX_SPAWN_DUP2, out.fileno(), 1), (os.POSIX_SPAWN_DUP2, err.fileno(), 2)]
     start = time.perf_counter_ns()
     for _ in range(case.batch):
-        pid = os.posix_spawn(binary, args, env, file_actions=actions)
+        pid = os.posix_spawn(args[0], args, env, file_actions=actions)
         if os.waitpid(pid, 0)[1]:
-            raise RuntimeError(f"{binary} failed during {case.name}")
+            raise RuntimeError(f"{args[0]} failed during {case.name}")
     elapsed = (time.perf_counter_ns() - start) / 1e6 / case.batch
     if os.fstat(out.fileno()).st_size != outcome["output_bytes"] * case.batch:
-        raise RuntimeError(f"{binary} changed output length during {case.name}")
+        raise RuntimeError(f"{args[0]} changed output length during {case.name}")
     return elapsed
 
 
@@ -192,6 +224,7 @@ def main():
     for name in ("nebox", "busybox", "toybox", "rustbox", "baseline"):
         parser.add_argument("--" + name, type=Path, required=name == "nebox",
                             help="path to binary" if name != "baseline" else "path to an older nebox binary")
+    parser.add_argument("--gnu", action="store_true", help="also time the system GNU utilities and GNU Bash in POSIX mode")
     parser.add_argument("--rounds", type=int, default=20)
     parser.add_argument("--cpu", type=int, default=min(os.sched_getaffinity(0)))
     parser.add_argument("--only", action="append", choices=[case.name for case in CASES])
@@ -200,6 +233,8 @@ def main():
         parser.error("--rounds must be positive")
     binaries = {name: str(path.resolve()) for name in ("nebox", "busybox", "toybox", "rustbox", "baseline")
                 if (path := getattr(args, name))}
+    if args.gnu:
+        binaries["gnu"] = None
     cases = [c for c in CASES if not args.only or c.name in args.only]
     initial = os.getcwd()
     with tempfile.TemporaryDirectory(prefix="multicall-bench-") as tmp:
