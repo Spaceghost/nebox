@@ -72,7 +72,7 @@ local function mark_assignment(wi: integer)
   if p.kind ~= N.PT_LIT or p.quoted then return end
   local eq = p.text:find('=', 1, true)
   if eq <= 1 then return end
-  if N.is_name(p.text:sub(1, eq - 1)) then w.assign = true end
+  if N.is_name(p.text:subview(1, eq - 1)) then w.assign_at = eq end
 end
 
 local function parse_compound_list(lx: *shlex.Lexer): integer <forwarddecl> end
@@ -149,6 +149,7 @@ local function parse_simple(lx: *shlex.Lexer): integer
   local redirs: sequence(integer)
   local line = lx:peek_token(true).line
   local have_cmd = false
+  local nassign: integer = 0
   local first = true
   while true do
     local t = lx:peek_token(not have_cmd)
@@ -159,7 +160,8 @@ local function parse_simple(lx: *shlex.Lexer): integer
       local wi = t.word
       lx:take()
       mark_assignment(wi)
-      if not have_cmd and N.W(wi).assign then
+      if not have_cmd and N.W(wi).assign_at > 0 then
+        nassign = nassign + 1
         words:push(wi)
         first = false
         continue
@@ -192,7 +194,7 @@ local function parse_simple(lx: *shlex.Lexer): integer
   if #words == 0 and #redirs == 0 then
     unexpected(lx, lx:peek_token(true), '')
   end
-  local node = N.node(N.N_SIMPLE, 0, 0, 0, 0, line)
+  local node = N.node(N.N_SIMPLE, 0, 0, nassign, 0, line)
   local n = N.at(node)
   n.a, n.b = N.list(words)
   if #redirs > 0 then n.r0, n.r1 = N.list(redirs) end

@@ -1220,14 +1220,12 @@ local function exec_simple(n: *N.Node): integer
   shst.lineno = n.line
   local assigns: sequence(string)
   local args: sequence(string)
-  local assign_words: sequence(integer)
+  local nassign = n.c
   shst.cmdsub_status = 0
   -- command words first (POSIX 2.9.1 step 1), then redirections, then assignments
-  for i = 0, < n.b do
+  for i = nassign, < n.b do
     local wi = N.L(n.a + i)
-    if N.W(wi).assign and #args == 0 and #assign_words == i then
-      assign_words:push(wi)
-    elseif N.W(wi).assign and #args > 0 and args[1] == 'local' and shst.funcs:peek('local') == nilptr then
+    if N.W(wi).assign_at > 0 and #args > 0 and args[1] == 'local' and shst.funcs:peek('local') == nilptr then
       local name, value = shexp.expand_assign(wi)
       args:push(name .. '=' .. value)
     else
@@ -1239,8 +1237,8 @@ local function exec_simple(n: *N.Node): integer
     local save: sequence(shexec.Saved)
     local ok = true
     if n.r1 > 0 then ok = shexec.apply_redirs(n.r0, n.r1, &save) end
-    for i = 1, #assign_words do
-      local name, value = shexp.expand_assign(assign_words[i])
+    for i = 0, < nassign do
+      local name, value = shexp.expand_assign(N.L(n.a + i))
       if shst.o_xtrace then assigns:push(name .. '=' .. value) end
       shexec.setvar(name, value)
     end
@@ -1250,8 +1248,8 @@ local function exec_simple(n: *N.Node): integer
     if not ok then return 2 end
     return status
   end
-  for i = 1, #assign_words do
-    local name, value = shexp.expand_assign(assign_words[i])
+  for i = 0, < nassign do
+    local name, value = shexp.expand_assign(N.L(n.a + i))
     assigns:push(name .. '=' .. value)
   end
   xtrace(assigns, args)

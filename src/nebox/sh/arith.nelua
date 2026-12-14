@@ -73,6 +73,13 @@ function sharith.parse_int(s: string): (integer, boolean)
   return r, true
 end
 
+local function has_byte(set: string, c: byte): boolean
+  for i: usize = 0, < set.size do
+    if set.data[i] == c then return true end
+  end
+  return false
+end
+
 local function lex(a: *A)
   local s = a.src
   while a.pos < s.size do
@@ -95,30 +102,27 @@ local function lex(a: *A)
     local start = a.pos
     while a.pos < s.size and (is_digit(s.data[a.pos]) or is_alpha(s.data[a.pos])) do a.pos = a.pos + 1 end
     a.tk = 2
-    a.name = string.copy((@string){data = &s.data[start], size = a.pos - start})
+    a.name = s:subview(start + 1, a.pos)
     return
   end
-  -- operators, longest first
-  local rest = (@string){data = &s.data[a.pos], size = s.size - a.pos}
-  local ops3: []string = {'<<=', '>>='}
-  local ops2: []string = {'++', '--', '<<', '>>', '<=', '>=', '==', '!=', '&&', '||', '+=', '-=', '*=', '/=', '%=', '&=', '^=', '|='}
-  for i: integer = 0, < #ops3 do
-    if rest.size >= 3 and rest:subview(1, 3) == ops3[i] then
-      a.tk = 3; a.op = ops3[i]; a.pos = a.pos + 3; return
+  local start = a.pos
+  local operators: string = '+-*/%<>&|^!~?:(),='
+  if not has_byte(operators, c) then
+    fail(a, 'expecting primary'); return
+  end
+  a.pos = start + 1
+  if a.pos < s.size then
+    local nextc = s.data[a.pos]
+    local shift = c == #[B'<']# or c == #[B'>']#
+    if nextc == c and (shift or c == #[B'+']# or c == #[B'-']# or c == #[B'&']# or c == #[B'|']#) then
+      a.pos = a.pos + 1
+      if shift and a.pos < s.size and s.data[a.pos] == #[B'=']# then a.pos = a.pos + 1 end
+    elseif nextc == #[B'=']# and has_byte('+-*/%<>&|^!=', c) then
+      a.pos = a.pos + 1
     end
   end
-  for i: integer = 0, < #ops2 do
-    if rest.size >= 2 and rest:subview(1, 2) == ops2[i] then
-      a.tk = 3; a.op = ops2[i]; a.pos = a.pos + 2; return
-    end
-  end
-  local singles: string = '+-*/%<>&|^!~?:(),='
-  for i: usize = 1, singles.size do
-    if c == singles:byte(i) then
-      a.tk = 3; a.op = singles:sub(i, i); a.pos = a.pos + 1; return
-    end
-  end
-  fail(a, 'expecting primary')
+  a.tk = 3
+  a.op = s:subview(start + 1, a.pos)
 end
 
 local function is_op(a: *A, op: string): boolean
@@ -134,7 +138,7 @@ local function var_value(a: *A, name: string): integer
 end
 
 local function assign(name: string, v: integer)
-  sharith.setvar(name, string.format('%d', v))
+  sharith.setvar(name, tostring(v))
 end
 
 local function wrap_add(x: integer, y: integer): integer return (@integer)((@uint64)(x) + (@uint64)(y)) end

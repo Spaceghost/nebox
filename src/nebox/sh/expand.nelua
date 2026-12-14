@@ -250,6 +250,12 @@ local function word_text(wi: integer, assign: boolean): string
   return b:text()
 end
 
+local function arithmetic_text(wi: integer): string
+  local value, err = sharith.eval(word_text(wi, false))
+  if err.size > 0 then shexp.fatal(err) end
+  return tostring(value)
+end
+
 -- Tilde prefix: returns the replacement and the number of bytes consumed.
 local function tilde(text: string, start: usize, stop_colon: boolean): (string, usize, boolean)
   local j = start + 1
@@ -520,10 +526,7 @@ function expand_parts(w: *N.Word, out: *shexp.Buf, split: boolean, assign: boole
         out:addstr(v, p.quoted and shexp.F_Q or (split and shexp.F_S or 0))
       end
     elseif p.kind == N.PT_ARITH then
-      local text = word_text(p.b, false)
-      local v, err = sharith.eval(text)
-      if err.size > 0 then shexp.fatal(err) end
-      out:addstr(string.format('%d', v), p.quoted and shexp.F_Q or (split and shexp.F_S or 0))
+      out:addstr(arithmetic_text(p.b), p.quoted and shexp.F_Q or (split and shexp.F_S or 0))
     end
   end
 end
@@ -673,8 +676,14 @@ end
 -- quoted parameter need no splitting or pathname expansion.
 function shexp.append_word(wi: integer, out: *sequence(string))
   local w = N.W(wi)
-  if w.count == 1 then
-    local part = N.part(w, 1)
+  local start: integer = 1
+  if w.count == 2 then
+    -- The lexer preserves an opening quote as an empty literal before "$var".
+    local first = N.part(w, 1)
+    if first.kind == N.PT_LIT and first.quoted and first.text.size == 0 and N.part(w, 2).quoted then start = 2 end
+  end
+  if w.count == start then
+    local part = N.part(w, start)
     if part.kind == N.PT_LIT then
       local s = part.text
       local literal = part.quoted
@@ -691,7 +700,9 @@ function shexp.append_word(wi: integer, out: *sequence(string))
     elseif part.kind == N.PT_PARAM and part.quoted and part.a == N.OP_NONE and part.c == 0
         and part.text ~= '@' and part.text ~= '*' then
       local value, set = param_value(part.text)
-      if set then out:push(value); return end
+      if not set and shexp.nounset then shexp.fatal(part.text .. ': parameter not set') end
+      out:push(value)
+      return
     end
   end
   local b: shexp.Buf
@@ -723,8 +734,15 @@ end
 function shexp.expand_assign(wi: integer): (string, string)
   local w = N.W(wi)
   local p1 = N.part(w, 1)
-  local eq = p1.text:find('=', 1, true)
-  local name = p1.text:sub(1, eq - 1)
+  local eq = w.assign_at
+  local name = p1.text:subview(1, eq - 1)
+  if w.count == 1 and not shexp.has_byte(p1.text, #[B'~']#) then
+    return name, p1.text:subview(eq + 1)
+  end
+  if w.count == 2 and eq == (@isize)(p1.text.size) then
+    local rhs = N.part(w, 2)
+    if rhs.kind == N.PT_ARITH then return name, arithmetic_text(rhs.b) end
+  end
   local b: shexp.Buf
   expand_parts(w, &b, false, true, false)
   local full = b:text()

@@ -44,6 +44,12 @@ exit=0' 'set -e; x=old; ! x=new; echo "$?:$x"'
 shc sh-echo 'echo hello world'
 shc sh-literal-fields 'IFS=:; v="a:b *"; set -- "" a:b "$v" [ end[ [nw]*.txt; printf "<%s>\n" "$@"'
 shc sh-status 'false; echo $?; true; echo $?'
+shf sh-quoted-parameter-fields 'unset absent; IFS=:; x="a:b *"; set -- "$absent" "$x" ""$x; printf "<%s>\n" "$@"; set --; printf "[%s]\n" pre "$@" post'
+shf sh-quoted-parameter-nounset 'set -u; unset absent; (echo "$absent") 2>/dev/null; echo "$?"'
+shf sh-assignment-prefix-expansions 'unset skip; a=one b=$a; echo "$a:$b"; a=inner $skip printf "%s\n" a=argument; p=~:~/bin; q="~"; printf "%s %s\n" "$p" "$q"'
+shf sh-math-assignment-rhs 'left=6; right=3; a=$((left+right)) b=$((a<<2)) c=$((b>=right && left!=0)); d=$((left+=right)); printf "%s\n" "$a:$b:$c:$d:$left"; x=1; x=$((x<<=2)); x=$((x>>=1)); x=$((x^=3)); echo "$x"'
+shf sh-builtin-shadow-in-loop 'i=0; while test "$i" -lt 4; do i=$((i+1)); if [ "$i" -eq 2 ]; then test(){ return 1; }; fi; done; echo "$i"; unset -f test; test "$i" -eq 2; echo $?'
+shf sh-bracket-argument-range 'test; echo $?; [ ]; echo $?; [ ! "" ]; echo $?; test a = a -a b != a; echo $?; ( [ x ) 2>/dev/null; echo $?'
 shf sh-file-args 'echo "$0 $# $1"'
 
 # invocation

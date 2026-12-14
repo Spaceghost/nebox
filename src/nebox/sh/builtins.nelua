@@ -1153,7 +1153,7 @@ end
 local function bi_test(args: sequence(string)): integer
   local saved = util.applet
   util.applet = args[1]
-  local rc = sh_builtin_test(rest_args(args))
+  local rc = sh_builtin_test(args)
   util.applet = saved
   return rc
 end
@@ -1578,9 +1578,16 @@ local BUILTINS: []Builtin = {
   {'local', bi_local, false}, {'ulimit', bi_ulimit, false},
 }
 
+local builtin_index: hashmap(string, integer)
+
 local function lookup(name: string): (integer, boolean)
+  local idx = builtin_index:peek(name)
+  if idx ~= nilptr then return $idx, BUILTINS[$idx - 1].special end
   for i: integer = 0, < #BUILTINS do
-    if BUILTINS[i].name == name then return i + 1, BUILTINS[i].special end
+    if BUILTINS[i].name == name then
+      builtin_index[BUILTINS[i].name] = i + 1
+      return i + 1, BUILTINS[i].special
+    end
   end
   return 0, false
 end

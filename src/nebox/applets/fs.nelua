@@ -665,10 +665,10 @@ end
 global function sh_builtin_test(args: sequence(string)): integer
   local hi = #args
   if util.applet == '[' then
-    if hi == 0 or args[hi] ~= ']' then util.err("missing ']'"); return 2 end
+    if hi <= 1 or args[hi] ~= ']' then util.err("missing ']'"); return 2 end
     hi = hi - 1
   end
-  local v, ok = test_eval(args, 1, hi)
+  local v, ok = test_eval(args, 2, hi)
   if not ok then return 2 end
   return v and 0 or 1
 end

@@ -39,14 +39,14 @@ global shast.Part = @record{
 }
 
 -- A word is a slice of the parts arena. `plain` holds the text when the
--- word is one unquoted literal (reserved words, names, aliases); `assign`
--- is set when the word has the form name=... with an unquoted '='.
+-- word is one unquoted literal (reserved words, names, aliases). `assign_at` is
+-- the one-based offset of the unquoted '=' in an assignment, or zero.
 global shast.Word = @record{
   first: integer,
   count: integer,
   plain: string,
   is_plain: boolean,
-  assign: boolean,
+  assign_at: integer,
   line: integer,
 }
 
@@ -71,7 +71,7 @@ global shast.Redir = @record{
 }
 
 -- Command node kinds.
-global shast.N_SIMPLE: byte <comptime> = 1    -- a/b = words (assignments first), r0/r1 = redirs
+global shast.N_SIMPLE: byte <comptime> = 1    -- a/b = words, c = number of leading assignments, r0/r1 = redirs
 global shast.N_PIPE: byte <comptime> = 2      -- a/b = list of command nodes, c = 1 when negated
 global shast.N_AND: byte <comptime> = 3       -- a && b
 global shast.N_OR: byte <comptime> = 4        -- a || b
